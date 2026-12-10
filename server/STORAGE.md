@@ -16,7 +16,7 @@ Start with node server.js from server/. The Express server also serves the front
 
 - Photos: JPEG, PNG or WebP. Files are uploaded as public image assets because the app displays them through existing image URLs.
 - Claim attachments: JPEG, PNG, WebP or PDF, at most 4 MiB. Uploaded as authenticated raw assets with random identifiers. Database metadata contains no permanent signed delivery URL.
-- Claims still require written proof (1–300 characters). Student, staff and visitor forms now send the selected attachment.
+- Claims still require written proof (1–300 characters). Student and staff forms now send the selected attachment.
 - GET /api/claims/:id/attachment requires an active claimant or active admin. Authorization uses the current database role and account status. The server fetches a 60-second signed download and sends an attachment response with no-store caching.
 - Admin claim tables provide a download button. The shared browser helper sends the ASA bearer token and saves the file as a download.
 - Unsupported MIME types, remote upload URLs, oversized content and mismatched file signatures are rejected. These checks do not constitute malware scanning.

@@ -7,7 +7,7 @@ require('dotenv').config();
 
 const router = express.Router();
 const adminRoles = ['admin', 'administrator'];
-const regularRoles = ['student', 'staff', 'visitor'];
+const regularRoles = ['student', 'staff'];
 const isAdmin = role => adminRoles.includes(String(role || '').trim().toLowerCase());
 
 async function initialize() {

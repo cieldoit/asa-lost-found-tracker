@@ -9,6 +9,7 @@
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
     <link rel="stylesheet" href="../user/css/dashboard.css">
   <link rel="stylesheet" href="/user/css/admin-tools.css">
+  <link rel="stylesheet" href="/responsive.css">
 </head>
 <body>
 
@@ -33,10 +34,6 @@
         <a href="/admin#found" class="nav-item">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
             Found Items
-        </a>
-        <a href="/admin#post" class="nav-item">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
-            Post Item
         </a>
         <a href="/admin#claims" class="nav-item">
             <i class="fa-solid fa-clipboard-check" style="width:16px"></i>
@@ -102,10 +99,6 @@
     <a href="/admin#found" class="mnav-item">
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
         Found Items
-    </a>
-    <a href="/admin#post" class="mnav-item">
-        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
-        Post Item
     </a>
     <a href="/admin#claims" class="mnav-item">
         <i class="fa-solid fa-clipboard-check" style="width:16px"></i>
@@ -239,7 +232,7 @@
             <div class="content-header"><h1 class="page-title">FOUND ITEM LISTS</h1><div class="table-actions"><div class="mini-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" placeholder="Search found items..." oninput="searchTable('found-tbody',this.value)"></div><button class="list-btn"><i class="fa-solid fa-list-ul"></i></button></div></div>
             <div class="filter-bar">
                 <div class="filter-item"><label>Category</label><select><option value="">All Categories</option><option>Electronics</option><option>Documents</option><option>Accessories</option><option>Others</option></select></div>
-                <div class="filter-item"><label>Pick-up Place</label><select><option value="">All Locations</option><option>CAA LSG Office</option><option>CCIS LSG Office</option><option>CED LSG Office</option><option>CEGS LSG Office</option><option>CHASS LSG Office</option><option>CMNS LSG Office</option><option>COFES LSG Office</option><option>Guard House - Main Gate</option><option>Guard House - Green Gate</option></select></div>
+                <div class="filter-item"><label>Pick-up Place</label><select><option value="">All Locations</option><option>Guard House - Main Gate</option><option>Guard House - Green Gate</option></select></div>
                 <div class="filter-item"><label>Status</label><select><option value="">All Status</option><option>Pending</option><option>Claimed</option></select></div>
                 <div class="filter-item"><label>Date Found</label><input type="date"></div>
                 <div class="filter-actions"><button class="filter-apply">Filter</button><button class="filter-reset">Reset</button></div>
@@ -248,12 +241,12 @@
                 <table class="dashboard-table">
                     <thead><tr><th>Image</th><th>Item Name</th><th>Category</th><th>Found Submitted</th><th>Pick-up Place</th><th>Status</th><th>Actions</th></tr></thead>
                     <tbody id="found-tbody">
-                        <tr data-filterable="1" data-category="Books" data-status="pending" data-date="2026-04-18" data-location="CCIS LSG Office" data-type="found">
+                        <tr data-filterable="1" data-category="Books" data-status="pending" data-date="2026-04-18" data-location="Guard House - Main Gate" data-type="found">
                             <td><div style="width:40px;height:40px;background:#dcfce7;border-radius:8px;display:flex;align-items:center;justify-content:center;font-size:20px;"><i class="fa-solid fa-book" aria-hidden="true"></i></div></td>
                             <td>Textbook</td>
                             <td>Books</td>
                             <td>Apr 18, 2026</td>
-                            <td>CCIS LSG Office</td>
+                            <td>Guard House - Main Gate</td>
                             <td><span class="badge badge-pending">Pending</span></td>
                             <td>
                                 <button class="list-btn" title="View Details"><i class="fa-solid fa-eye"></i></button>
@@ -272,7 +265,7 @@
         <div class="dash-page" id="page-pending">
             <div class="content-header"><h1 class="page-title">PENDING CLAIM ITEMS</h1><div class="table-actions"><div class="mini-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" placeholder="Search claims..." oninput="searchTable('pending-tbody',this.value)"></div><button class="list-btn"><i class="fa-solid fa-list-ul"></i></button></div></div>
             <div class="filter-bar">
-                <div class="filter-item"><label>Claimant Type</label><select><option value="">All Types</option><option>Student</option><option>Faculty</option><option>Staff</option><option>Visitor</option></select></div>
+                <div class="filter-item"><label>Claimant Type</label><select><option value="">All Types</option><option>Student</option><option>Faculty</option><option>Staff</option></select></div>
                 <div class="filter-item"><label>Status</label><select><option value="">All Status</option><option>Pending</option></select></div>
                 <div class="filter-item"><label>Date Submitted</label><input type="date"></div>
                 <div class="filter-actions"><button class="filter-apply">Filter</button><button class="filter-reset">Reset</button></div>
@@ -334,7 +327,7 @@
         <div class="dash-page" id="page-users">
             <div class="content-header"><h1 class="page-title">USER MANAGEMENT</h1><div class="table-actions"><div class="mini-search"><i class="fa-solid fa-magnifying-glass"></i><input type="text" placeholder="Search users..." oninput="searchTable('users-tbody',this.value)"></div><button class="list-btn"><i class="fa-solid fa-list-ul"></i></button></div></div>
             <div class="filter-bar">
-                <div class="filter-item"><label>Account Role</label><select><option value="">All Roles</option><option>Admin</option><option>Student</option><option>Faculty</option><option>Staff</option><option>Visitor</option></select></div>
+                <div class="filter-item"><label>Account Role</label><select><option value="">All Roles</option><option>Admin</option><option>Student</option><option>Faculty</option><option>Staff</option><option>Disabled account</option></select></div>
                 <div class="filter-item"><label>Account Status</label><select><option value="">All Status</option><option>Active</option><option>Suspended</option></select></div>
                 <div class="filter-item"><label>Registration Date</label><input type="date"></div>
                 <div class="filter-actions"><button class="filter-apply">Filter</button><button class="filter-reset">Reset</button></div>
@@ -430,7 +423,7 @@
                         <tr>
                             <td>RPT-002</td>
                             <td>Blue Wallet</td>
-                            <td>Visitor (Maria S.)</td>
+                            <td>Former account (Maria S.)</td>
                             <td>Claims the wallet is hers, described contents precisely.</td>
                             <td>Apr 19, 2026</td>
                             <td><span class="badge badge-pending">Pending</span></td>
@@ -567,5 +560,6 @@
 <script src="/js/admin-report-format.js"></script>
 <script src="/js/admin-export.js"></script>
 <script src="/js/profile-privacy-settings.js"></script>
+<script src="/js/issue-reports.js"></script>
 </body>
 </html>

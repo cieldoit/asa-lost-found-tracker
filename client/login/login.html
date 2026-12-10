@@ -8,6 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
   <link rel="stylesheet" href="/login/login.css">
+  <link rel="stylesheet" href="/responsive.css">
 </head>
 <body>
 
@@ -17,7 +18,7 @@
     <img src="/ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo">
   </a>
   <nav class="header-right" aria-label="Help and account"><a href="/user/guest.html" class="top-link"><i class="fa-solid fa-magnifying-glass" aria-hidden="true"></i> Browse items</a>
-    <a href="/ASA_details/about.html" class="top-link"><i class="fa-regular fa-circle-question" aria-hidden="true"></i> Help Center</a>
+    <a href="/ASA_details/about.html#contact" class="top-link"><i class="fa-regular fa-circle-question" aria-hidden="true"></i> Help Center</a>
     <a href="/ASA_details/about.html#contact" class="top-link contact-link"><i class="fa-regular fa-envelope" aria-hidden="true"></i> Contact Us</a>
   </nav>
 </header>
@@ -61,7 +62,12 @@
     <label class="input-label" for="password">
       <i class="fa-solid fa-lock" aria-hidden="true"></i> Password
     </label>
-    <input type="password" id="password" placeholder="••••••••" required>
+    <div class="password-input-wrap">
+      <input type="password" id="password" placeholder="••••••••" autocomplete="current-password" required>
+      <button class="password-visibility-toggle" type="button" id="togglePassword" aria-label="Show password" aria-pressed="false">
+        <i class="fa-regular fa-eye" aria-hidden="true"></i>
+      </button>
+    </div>
   </div>
 
   <p class="forgot-pass"><a href="/login/forgot-password.html">Forgot Password?</a></p>
@@ -92,6 +98,7 @@
 <div id="toastMsg" class="toast-message"><i class="fa-regular fa-bell"></i> <span></span></div>
 
 <script src="./auth.js"></script>
+<script src="/js/issue-reports.js"></script>
 
 <script>
   document.getElementById("browseItemsBtn").addEventListener("click", () => {
@@ -109,8 +116,8 @@
     }
 
     const role = (localStorage.getItem('asa_role') || localStorage.getItem('role') || '').toLowerCase();
-    const pages = {student:'student', staff:'staff', visitor:'visitor', admin:'admin', administrator:'admin'};
-    window.location.href = pages[role] ? '/user/' + pages[role] + '.html#post' : '/login/login.html';
+    const pages = {student:'student', staff:'staff', admin:'admin', administrator:'admin'};
+    window.location.href = pages[role] ? '/user/' + pages[role] + '.html' : '/login/login.html';
   });
 </script>
 

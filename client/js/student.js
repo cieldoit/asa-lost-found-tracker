@@ -29,11 +29,6 @@ class StudentHeader extends HTMLElement {
               <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
               Found Items
             </button>
-            <button class="nav-item" id="snav-post" onclick="showPage('post')">
-              <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
-              Post Item
-            </button>
-
           </nav>
           <div class="header-right">
             <!-- Notifications -->
@@ -104,11 +99,6 @@ class StudentHeader extends HTMLElement {
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>
             Found Items
           </button>
-          <button class="mnav-item" id="smnav-post" onclick="showPage('post');closeMobileNav()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>
-            Post Item
-          </button>
-
           <button class="mnav-item" onclick="showPage('settings');closeMobileNav()">
             <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/></svg>
             Settings
@@ -168,12 +158,13 @@ class StudentHeader extends HTMLElement {
   }
 
   setActivePage(page) {
-    ['dashboard','lost','found','post','my-posts','chat'].forEach(p => {
+    ['dashboard','lost','found','my-posts','chat','claims'].forEach(p => {
       this.querySelector(`#snav-${p}`)?.classList.remove('active');
       this.querySelector(`#smnav-${p}`)?.classList.remove('active');
     });
-    this.querySelector(`#snav-${page}`)?.classList.add('active');
-    this.querySelector(`#smnav-${page}`)?.classList.add('active');
+    const navPage = ['post','report-lost','report-found'].includes(page) ? 'dashboard' : page;
+    this.querySelector(`#snav-${navPage}`)?.classList.add('active');
+    this.querySelector(`#smnav-${navPage}`)?.classList.add('active');
   }
 
   setUsername(name, role) {
@@ -313,7 +304,7 @@ function closeMobileNav() {
 let currentPage = 'dashboard';
 
 function syncStudentPageUrl(page) {
-  const hashPages = new Set(['lost', 'found', 'post', 'my-posts', 'settings', 'chat']);
+  const hashPages = new Set(['lost', 'found', 'my-posts', 'settings', 'chat', 'claims']);
   const target = hashPages.has(page) ? `${window.location.pathname}#${page}` : window.location.pathname;
   if (window.location.pathname + window.location.hash !== target) {
     window.history.replaceState({}, '', target);
@@ -322,7 +313,7 @@ function syncStudentPageUrl(page) {
 
 function getInitialStudentPage() {
   const page = window.location.hash.replace('#', '');
-  return ['lost', 'found', 'post', 'my-posts', 'settings', 'chat'].includes(page) ? page : 'dashboard';
+  return ['lost', 'found', 'my-posts', 'settings', 'chat', 'claims'].includes(page) ? page : 'dashboard';
 }
 
 
@@ -333,7 +324,7 @@ function dedupeMyPostDropdown(dropdown) {
   entries.slice(1).forEach(item => item.remove());
 }
 function normalizeRoleNavState(page) {
-  const navPage = page === 'mypost' ? 'my-posts' : (['report-lost', 'report-found'].includes(page) ? 'post' : page);
+  const navPage = page === 'mypost' ? 'my-posts' : (['post', 'report-lost', 'report-found'].includes(page) ? 'dashboard' : page);
   document.querySelectorAll('.main-nav .nav-item, .mobile-nav .mnav-item').forEach(item => item.classList.remove('active'));
   document.getElementById(`snav-${navPage}`)?.classList.add('active');
   document.getElementById(`smnav-${navPage}`)?.classList.add('active');
@@ -343,20 +334,23 @@ function normalizeRoleNavState(page) {
   });
 }
 function showPage(page) {
+  if (window.ASAReportGuidance?.intercept(page)) return;
+  if (page === 'post') page = 'dashboard';
   if (page === 'my-posts' || page === 'mypost') { location.assign('/user/profile.html'); return; }
   if (page === 'mypost') page = 'my-posts';
   if (page === 'my-posts') ensureMyPostsPage();
+  if (page === 'claims') window.asaEnsureMyClaimsPage?.();
   document.querySelectorAll('.page').forEach(p => p.classList.remove('active'));
   const el = document.getElementById('page-' + page);
   if (el) { el.classList.add('active'); currentPage = page; }
-  document.querySelector('student-header, staff-header, visitor-header')?.setActivePage(page);
+  document.querySelector('student-header, staff-header')?.setActivePage(page);
   normalizeRoleNavState(page);
   if (typeof syncStudentPageUrl === 'function') syncStudentPageUrl(page);
   if (typeof syncStaffPageUrl === 'function') syncStaffPageUrl(page);
-  if (typeof syncVisitorPageUrl === 'function') syncVisitorPageUrl(page);
   closeAllDropdowns();
   closeMobileNav();
   if (page === 'my-posts') loadMyPosts();
+  if (page === 'claims') window.asaLoadMyClaimsPage?.();
   requestAnimationFrame(() => normalizeRoleNavState(page));
   window.scrollTo({ top: 0, behavior: 'smooth' });
 }
@@ -576,7 +570,7 @@ function buildItemCard(item) {
   div.innerHTML = `
     <div class="card-img-wrap">
       ${imageMarkup}
-      <span class="badge badge-${itemType}">${itemType.toUpperCase()}</span>
+      ${window.FoundRetention?.badgeMarkup(data) || ''}
     </div>
     <div class="card-info">
       <h3>${title}</h3>
@@ -651,9 +645,11 @@ async function loadFormDropdowns() {
     const apiBase = window.API_BASE || window.ASA_API_BASE || `${window.location.origin}/api`;
     const categoriesRes = await fetch(`${apiBase}/categories`);
     const locationsRes = await fetch(`${apiBase}/locations`);
+    const pickupLocationsRes = await fetch(`${apiBase}/pickup-locations`);
 
     const categories = await categoriesRes.json();
     const locations = await locationsRes.json();
+    const approvedPickupOptions = pickupLocationsRes.ok ? await pickupLocationsRes.json() : [];
 
     console.log("Loaded categories:", categories);
     console.log("Loaded locations:", locations);
@@ -690,10 +686,10 @@ async function loadFormDropdowns() {
 
     const foundPickup = document.getElementById('foundPickup');
     if (foundPickup) {
-      pickupLocations = locations;
-      pickupLocationByID = Object.fromEntries(locations.map(l => [String(l.locationID), l]));
+      pickupLocations = approvedPickupOptions;
+      pickupLocationByID = Object.fromEntries(approvedPickupOptions.map(l => [String(l.locationID), l]));
       foundPickup.innerHTML = `<option value="">Where is the item kept now<i class="fa-solid fa-check" aria-hidden="true"></i></option>` +
-        locations.map(l => {
+        approvedPickupOptions.map(l => {
           const photo = l.photoData ? String(l.photoData).replace(/"/g, '&quot;') : '';
           const building = l.building && l.building !== l.storageName ? " - " + l.building : "";
           return `<option value="${l.locationID}" data-name="${l.storageName}" data-photo="${photo}">${l.storageName}${building}</option>`;
@@ -880,7 +876,7 @@ async function submitLostItem() {
   }
 
   try {
-    await ItemsAPI.report({
+    const submittedReport = await ItemsAPI.report({
       title,
       description: desc,
       dateOccured: new Date().toISOString().split('T')[0],
@@ -889,7 +885,7 @@ async function submitLostItem() {
       itemPhotoData: await getLostItemPhotoData(),
       locationDetail});
 
-    showToast('success', 'Lost Item Submitted', `"${title}" has been posted successfully and is now visible.`);
+    showToast('success', 'Lost Item Submitted', `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`);
 
     // Reset form
     document.getElementById('lostTitle').value = '';
@@ -900,7 +896,7 @@ async function submitLostItem() {
     if (locOther) document.getElementById('lostLocOther').value = '';
 
     document.getElementById('successTitle').textContent = 'Lost Item Submitted!';
-    document.getElementById('successMsg').textContent = `"${title}" has been posted successfully and is now visible.`;
+    document.getElementById('successMsg').textContent = `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`;
     document.getElementById('successPopup').classList.add('active');
 
     if (typeof loadNotifications === 'function') loadNotifications();
@@ -964,7 +960,7 @@ async function submitFoundItem() {
       locationDetail: selectedPickup.name
     });
 
-    showToast('success', 'Found Item Submitted', `"${title}" has been posted successfully and is now visible.`);
+    showToast('success', 'Found Item Submitted', `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`);
 
     document.getElementById('finderName').value='';document.getElementById('finderContact').value='';
     // Reset form
@@ -982,7 +978,7 @@ async function submitFoundItem() {
     }
 
     document.getElementById('successTitle').textContent = 'Found Item Submitted!';
-    document.getElementById('successMsg').textContent = `"${title}" has been posted successfully and is now visible.`;
+    document.getElementById('successMsg').textContent = `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`;
     document.getElementById('successPopup').classList.add('active');
 
     if (typeof loadNotifications === 'function') loadNotifications();
@@ -1701,6 +1697,7 @@ const refreshStudentRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(asyn
   const tasks = [];
   if (['items-changed', 'claims-changed', 'admin-data-changed'].includes(type) && typeof loadItems === 'function') tasks.push(loadItems());
   if (currentPage === 'my-posts' && ['items-changed', 'claims-changed', 'admin-data-changed'].includes(type)) tasks.push(loadMyPosts());
+  if (currentPage === 'claims' && ['claims-changed', 'notifications-changed'].includes(type)) tasks.push(window.asaLoadMyClaimsPage?.());
   if (['connected', 'notifications-changed', 'items-changed', 'claims-changed'].includes(type) && typeof loadNotifications === 'function') tasks.push(loadNotifications());
 
   await Promise.allSettled(tasks);

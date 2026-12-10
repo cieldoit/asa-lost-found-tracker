@@ -275,8 +275,8 @@ async function apiFetch(endpoint, options = {}) {
 }
 
 const AuthAPI = {
-  async register(name, email, password, role) {
-    return apiFetch('/register', { method: 'POST', body: JSON.stringify({ name, email, password, role }) });
+  async register(name, email, password, role, responsibilityAgreement = false) {
+    return apiFetch('/register', { method: 'POST', body: JSON.stringify({ name, email, password, role, responsibilityAgreement }) });
   },
   async verifyOtp(email, otpCode) {
     return apiFetch('/verify-otp', { method: 'POST', body: JSON.stringify({ email, otpCode }) });
@@ -314,9 +314,7 @@ const ItemsAPI = {
   },
   async getDetails(itemID) { return apiFetch(`/items/details/${itemID}`); },
   async report(itemData) {
-  if(window.ReportReservation)itemData.reservationID=(await ReportReservation.get(itemData.itemType)).reservationID;
-  const result=await apiFetch('/items/post', { method: 'POST', body: JSON.stringify(itemData) });
-  window.ReportReservation?.clear(itemData.itemType);return result;
+    return apiFetch('/items/post', { method: 'POST', body: JSON.stringify(itemData) });
 }
 };
 
@@ -335,7 +333,10 @@ const ClaimsAPI = {
     }
     return apiFetch('/claims', { method: 'POST', body: JSON.stringify({ itemID, proof, attachmentData }) });
   },
-  async getMyClaims() { return apiFetch('/claims/my'); }
+  async getMyClaims() { return apiFetch('/claims/my'); },
+  async confirmPickup(claimID) {
+    return apiFetch(`/claims/${encodeURIComponent(claimID)}/retrieved`, { method: 'PUT' });
+  }
 };
 
 const AppealsAPI = {
@@ -362,7 +363,8 @@ const UserAPI = {
 
 const MetaAPI = {
   async getCategories() { return apiFetch('/categories'); },
-  async getLocations() { return apiFetch('/locations'); }
+  async getLocations() { return apiFetch('/locations'); },
+  async getPickupLocations() { return apiFetch('/pickup-locations'); }
 };
 
 const NotifAPI = {

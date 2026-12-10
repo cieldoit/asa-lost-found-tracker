@@ -438,6 +438,7 @@
     @media (max-width: 800px) { .main-logo { width: 122px; height: 54px; } }
     @media (max-width: 480px) { .main-logo { width: 110px; height: 48px; } }
   </style>
+  <link rel="stylesheet" href="/responsive.css">
 </head>
 <body>
 
@@ -569,6 +570,12 @@
                   Role
                 </label>
                 <input class="form-input readonly-input" type="text" value="Staff" readonly>
+              </div>
+
+              <div class="form-group responsibility-agreement">
+                <label><input type="checkbox" id="responsibilityAgreement" required>
+                  I agree that other users may view the items I post, and I will use ASA responsibly without actions that could harm others.
+                </label>
               </div>
 
               <button type="submit" class="btn-submit">
@@ -736,10 +743,14 @@ async function handleSignup(event) {
   if (!confirmPassword) { setFieldError('confirm-password', 'Please confirm your password'); hasError = true; }
   else if (password !== confirmPassword) { setFieldError('confirm-password', 'Passwords do not match'); hasError = true; }
   if (hasError) return;
+  if (!document.getElementById('responsibilityAgreement')?.checked) {
+    showToast('Please agree to the ASA community and responsible use terms.', 'error');
+    return;
+  }
 
   setButtonLoading(btn, true);
   try {
-    await postJson('/register', { name: `${firstName} ${lastName}`, email, password, role: 'Staff' });
+    await postJson('/register', { name: `${firstName} ${lastName}`, email, password, role: 'Staff', responsibilityAgreement: true });
     registeredEmail = email;
     document.getElementById('step1-container').style.display = 'none';
     document.getElementById('step2-container').style.display = 'block';

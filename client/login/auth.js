@@ -54,6 +54,19 @@ async function sendRequest(endpoint, body) {
 
 // LOGIN
 const loginForm = document.querySelector("#loginForm");
+const passwordField = document.querySelector("#password");
+const passwordToggle = document.querySelector("#togglePassword");
+passwordToggle?.addEventListener("click", () => {
+  const isHidden = passwordField?.type === "password";
+  if (!passwordField) return;
+  passwordField.type = isHidden ? "text" : "password";
+  passwordToggle.setAttribute("aria-label", isHidden ? "Hide password" : "Show password");
+  passwordToggle.setAttribute("aria-pressed", String(isHidden));
+  passwordToggle.innerHTML = isHidden
+    ? '<i class="fa-regular fa-eye-slash" aria-hidden="true"></i>'
+    : '<i class="fa-regular fa-eye" aria-hidden="true"></i>';
+  passwordField.focus({ preventScroll: true });
+});
 
 if (loginForm) {
   loginForm.addEventListener("submit", async (e) => {
@@ -80,6 +93,7 @@ if (loginForm) {
       localStorage.setItem("token", data.token);
       localStorage.setItem("role", data.role);
       localStorage.setItem("userName", data.userName || data.managedBy);
+      sessionStorage.setItem("asa_show_responsibility_notice", "1");
 
       showToast("Login successful! Redirecting...", "success");
 
@@ -89,8 +103,6 @@ if (loginForm) {
           window.location.href = "/user/student.html";
         } else if (role === "staff") {
           window.location.href = "/user/staff.html";
-        } else if (role === "visitor") {
-          window.location.href = "/user/visitor.html";
         } else {
           window.location.href = "/user/admin.html";
         }
