@@ -34,7 +34,11 @@ router.get('/stats', async (req, res) => {
 router.get('/users', async (req, res) => {
   try {
     const [users] = await db.query(`
-      SELECT userID, userName, email, role, userStatus, profilePhotoData, createdAt
+      SELECT userID, userName, email,
+        CASE WHEN LOWER(role) = 'visitor' THEN 'Disabled account' ELSE role END AS role,
+        CASE WHEN LOWER(role) = 'visitor' THEN 1 ELSE 0 END AS roleDisabled,
+        CASE WHEN LOWER(role) = 'visitor' THEN 'disabled' ELSE userStatus END AS userStatus,
+        profilePhotoData, createdAt
       FROM USERS
       ORDER BY userID DESC
     `);
@@ -48,6 +52,12 @@ router.get('/users', async (req, res) => {
 router.put('/users/:userID/status', async (req, res) => {
   try {
     const { status } = req.body;
+    if (!['active', 'suspended'].includes(status)) return res.status(400).json({ error: 'Invalid account status.' });
+    const [[user]] = await db.query('SELECT role FROM USERS WHERE userID = ?', [req.params.userID]);
+    if (!user) return res.status(404).json({ error: 'User not found.' });
+    if (String(user.role || '').trim().toLowerCase() === 'visitor') {
+      return res.status(403).json({ error: 'This account is disabled and cannot be reactivated.' });
+    }
     await db.query(`UPDATE USERS SET userStatus = ? WHERE userID = ?`, [status, req.params.userID]);
     res.json({ message: 'User status updated successfully' });
   } catch (err) {
@@ -203,16 +213,21 @@ router.get('/claims', async (req, res) => {
         c.pickupLocation,
         c.pickupSchedule,
         c.adminNote,
+        c.retrievedAt,
         u.userName,
         u.email,
         u.role,
         i.title AS itemTitle,
+        i.description,
+        i.itemPhotoData,
         i.itemType,
         i.itemID,
+        approver.userName AS approvedBy,
         COALESCE(sl.storageName, i.locationDetail, 'Campus') AS pickupLocationSource
       FROM CLAIMS c
       JOIN USERS u ON c.userID = u.userID
       JOIN ITEMS i ON c.itemID = i.itemID
+      LEFT JOIN USERS approver ON c.approvedByUserID = approver.userID
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
       ORDER BY c.createdAt DESC
     `);
@@ -225,10 +240,11 @@ router.get('/claims', async (req, res) => {
 
 router.put('/claims/:id/approve', async (req, res) => {
   try {
-    const { pickupSchedule, adminNote } = req.body || {};
+    const { pickupLocation, pickupSchedule, adminNote } = req.body || {};
+    const allowedPickupLocations = ['Guard House - Main Gate', 'Guard House - Green Gate'];
 
-    if (!pickupSchedule) {
-      return res.status(400).json({ error: 'Pickup schedule is required.' });
+    if (!pickupSchedule || !allowedPickupLocations.includes(pickupLocation)) {
+      return res.status(400).json({ error: 'Choose a current Guard House pickup location and enter a pickup schedule.' });
     }
 
     const [claims] = await db.query(`
@@ -237,7 +253,7 @@ router.put('/claims/:id/approve', async (req, res) => {
         c.itemID,
         i.title,
         i.userID AS ownerID,
-        COALESCE(sl.storageName, i.locationDetail, 'Campus') AS pickupLocation
+        COALESCE(sl.storageName, i.locationDetail, 'Campus') AS pickupLocationSource
       FROM CLAIMS c
       JOIN ITEMS i ON c.itemID = i.itemID
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
@@ -249,16 +265,16 @@ router.put('/claims/:id/approve', async (req, res) => {
 
     await db.query(`
       UPDATE CLAIMS
-      SET claimStatus = 'approved', pickupLocation = ?, pickupSchedule = ?, adminNote = ?
+      SET claimStatus = 'approved', pickupLocation = ?, pickupSchedule = ?, adminNote = ?, approvedByUserID = ?, retrievedAt = NULL
       WHERE claimID = ?
-    `, [claim.pickupLocation, pickupSchedule, adminNote || '', req.params.id]);
+    `, [pickupLocation, pickupSchedule, adminNote || '', req.user.userID, req.params.id]);
 
     await db.query(`UPDATE ITEMS SET itemStatus = 'claimed' WHERE itemID = ?`, [claim.itemID]);
 
     await db.query(`INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)`, [
       claim.userID,
       claim.itemID,
-      `Your claim for "${claim.title}" has been approved. Please go to ${claim.pickupLocation} on ${pickupSchedule} for verification and pickup.${adminNote ? ` Note: ${adminNote}` : ''}`
+      `Your claim for "${claim.title}" has been approved. Please go to ${pickupLocation} on ${pickupSchedule} for verification and pickup.${adminNote ? ` Note: ${adminNote}` : ''}`
     ]);
 
     if (claim.ownerID !== claim.userID) {

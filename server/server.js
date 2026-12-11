@@ -82,6 +82,12 @@ app.use(express.json({ limit: '8mb' }));
 app.use('/api', require('./routes/password-reset')({ db, mailer: transporter }));
 
 const clientDir = path.resolve(__dirname, '../client');
+app.use((req, res, next) => {
+  if (['/user/visitor.html', '/login/signupVisitor.html', '/signup/visitor', '/visitor'].includes(req.path)) {
+    return res.sendFile(path.join(clientDir, 'login/visitor-disabled.html'));
+  }
+  next();
+});
 app.get('/js/vendor/exceljs.min.js', (req, res) => res.sendFile(require.resolve('exceljs/dist/exceljs.min.js')));
 app.use(express.static(clientDir, { index: false }));
 
@@ -98,6 +104,48 @@ app.use(express.static(clientDir, { index: false }));
 
 
 const PORT = process.env.PORT || 5000;
+
+async function sweepFoundRetentionReminders() {
+  let connection;
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    const [dueItems] = await connection.execute(
+      `SELECT itemID, title FROM ITEMS
+       WHERE itemType = 'found'
+         AND LOWER(itemStatus) IN ('pending', 'approved')
+         AND createdAt <= DATE_SUB(NOW(), INTERVAL 1 YEAR)
+         AND donationNoticeSentAt IS NULL
+       FOR UPDATE`
+    );
+    const [admins] = await connection.execute("SELECT userID FROM USERS WHERE LOWER(role) IN ('admin','administrator') AND userStatus = 'active'");
+    if (!admins.length) {
+      await connection.commit();
+      return;
+    }
+    for (const item of dueItems) {
+      const [updated] = await connection.execute(
+        'UPDATE ITEMS SET donationNoticeSentAt = NOW() WHERE itemID = ? AND donationNoticeSentAt IS NULL',
+        [item.itemID]
+      );
+      if (!updated.affectedRows) continue;
+      const message = `One-year claim period ended for found item "${item.title}" (report #${item.itemID}). Review its status; no automatic donation or deletion was made.`;
+      for (const admin of admins) {
+        await connection.execute('INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)', [admin.userID, item.itemID, message]);
+      }
+    }
+    await connection.commit();
+    if (dueItems.length) {
+      realtime.emitToRole('admin', 'notifications-changed', { reason: 'found-item-retention-review' });
+      realtime.emitToRole('admin', 'admin-data-changed', { reason: 'found-item-retention-review' });
+    }
+  } catch (err) {
+    if (connection) await connection.rollback().catch(() => {});
+    console.error('Found item retention reminder failed:', err.message);
+  } finally {
+    connection?.release();
+  }
+}
 
 /* ================= AUTH MIDDLEWARE ================= */
 
@@ -139,8 +187,10 @@ function authenticateAdmin(req, res, next) {
 const adminRoutes = require('./routes/admin');
 const notificationRoutes = require('./routes/notifications');
 const chatRoutes = require('./routes/chat');
+const issueReportRoutes = require('./routes/issue-reports')({ db, authenticateAdmin });
 app.use('/api/notifications', notificationRoutes);
 app.use('/api/chat', chatRoutes.router);
+app.use('/api/issue-reports', issueReportRoutes.router);
 
 app.get('/api/events', (req, res) => {
   const token = req.query.token;
@@ -218,12 +268,23 @@ async function ensureUserCreatedAtColumn() {
     }
   }
 }
+async function ensureResponsibilityAgreementColumn() {
+  try {
+    await db.execute('ALTER TABLE USERS ADD COLUMN responsibilityAgreedAt TIMESTAMP NULL DEFAULT NULL');
+  } catch (err) {
+    if (err.code !== 'ER_DUP_FIELDNAME') {
+      console.warn('Could not ensure USERS.responsibilityAgreedAt:', err.message);
+    }
+  }
+}
 async function ensureClaimPickupColumns() {
   const columns = [
     ['pickupLocation', 'VARCHAR(255) NULL'],
     ['pickupSchedule', 'VARCHAR(255) NULL'],
     ['adminNote', 'TEXT NULL'],
-    ['attachment', 'TEXT NULL']
+    ['attachment', 'TEXT NULL'],
+    ['retrievedAt', 'TIMESTAMP NULL DEFAULT NULL'],
+    ['approvedByUserID', 'INT NULL']
   ];
 
   for (const [column, definition] of columns) {
@@ -233,6 +294,29 @@ async function ensureClaimPickupColumns() {
       if (err.code !== 'ER_DUP_FIELDNAME') {
         console.warn(`Could not ensure CLAIMS.${column}:`, err.message);
       }
+    }
+  }
+}
+
+async function ensureFoundRetentionColumn() {
+  try {
+    await db.execute('ALTER TABLE ITEMS ADD COLUMN donationNoticeSentAt TIMESTAMP NULL DEFAULT NULL');
+  } catch (err) {
+    if (err.code !== 'ER_DUP_FIELDNAME') console.warn('Could not ensure ITEMS.donationNoticeSentAt:', err.message);
+  }
+}
+
+async function ensureApprovedPickupLocations() {
+  for (const name of ['Guard House - Main Gate', 'Guard House - Green Gate']) {
+    const [rows] = await db.execute(
+      'SELECT locationID FROM STORAGE_LOCATIONS WHERE storageName = ? LIMIT 1',
+      [name]
+    );
+    if (!rows.length) {
+      await db.execute(
+        'INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData) VALUES (?, ?, NULL)',
+        [name, name]
+      );
     }
   }
 }
@@ -255,7 +339,10 @@ async function ensureDatabaseColumns() {
   await ensureItemEditedAtColumn();
   await ensureUserProfilePhotoColumn();
   await ensureUserCreatedAtColumn();
+  await ensureResponsibilityAgreementColumn();
   await ensureClaimPickupColumns();
+  await ensureFoundRetentionColumn();
+  await ensureApprovedPickupLocations();
 }
 
 
@@ -407,6 +494,10 @@ const match = await bcrypt.compare(password, user.password);
         ...(isAdminRole(user.role) && isAdminLoginAlias(identifier) ? { code: "ADMIN_LOGIN_REQUIRED" } : {})
       });
 
+    if (String(user.role || '').trim().toLowerCase() === 'visitor') {
+      return res.status(403).json({ error: 'Visitor accounts are no longer supported. Please contact an administrator for help.', code: 'VISITOR_DISABLED' });
+    }
+
     const token = jwt.sign(
       {
         userID: user.userID,
@@ -431,11 +522,6 @@ const match = await bcrypt.compare(password, user.password);
 
 /* ================= POST ITEM ================= */
 
-app.post('/api/items/reserve', authenticateToken, async(req,res)=>{
-  if(!['lost','found'].includes(req.body.itemType))return res.status(400).json({error:'Invalid report type.'});
-  try{const [r]=await db.execute('INSERT INTO REPORT_RESERVATIONS(userID,itemType) VALUES(?,?)',[req.user.userID,req.body.itemType]);const [[row]]=await db.execute('SELECT id AS itemID,itemType,createdAt FROM REPORT_RESERVATIONS WHERE id=?',[r.insertId]);res.json({reservationID:r.insertId,reportCode:reportCode(row)});}catch{res.status(500).json({error:'Could not reserve a report ID. Please retry.'})}
-});
-
 app.post('/api/items/post', authenticateToken, async (req, res) => {
   const {
     title,
@@ -452,6 +538,13 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
   const finderContact=String(req.body.finderContact||'').trim();
   if(!['lost','found'].includes(itemType)) return res.status(400).json({error:'Invalid item type.'});
   if(itemType==='found' && (!finderName || finderName.length>100 || !finderContact || finderContact.length>160)) return res.status(400).json({error:'Enter the finder name (up to 100 characters) and phone or email (up to 160 characters).'});
+  if (itemType === 'found') {
+    const [[pickup]] = await db.execute('SELECT storageName, building FROM STORAGE_LOCATIONS WHERE locationID = ? LIMIT 1', [locationID || null]);
+    const pickupName = pickup?.storageName || pickup?.building || locationDetail;
+    if (!APPROVED_PICKUP_LOCATIONS.includes(pickupName)) {
+      return res.status(400).json({ error: 'Choose one of the current Guard House pickup locations.' });
+    }
+  }
   const userID = req.user.userID;
   let cleanItemPhoto = itemPhotoData || null;
 
@@ -468,13 +561,13 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
   let reportConnection;
   try {
     let reservationID=req.body.reservationID;
+    uploadedPhoto = await media.photo(cleanItemPhoto, 'items');
+    cleanItemPhoto = uploadedPhoto?.url || null;
     if(!reservationID){const [r]=await db.execute('INSERT INTO REPORT_RESERVATIONS(userID,itemType) VALUES(?,?)',[userID,itemType]);reservationID=r.insertId;}
     const [[reservation]]=await db.execute('SELECT id,createdAt FROM REPORT_RESERVATIONS WHERE id=? AND userID=? AND itemType=?',[reservationID,userID,itemType]);
     if(!reservation)return res.status(400).json({error:'Invalid report reservation.'});
     const [[existing]]=await db.execute('SELECT itemID FROM ITEMS WHERE itemID=?',[reservationID]);
     if(existing)return res.status(409).json({error:'This report ID has already been submitted.'});
-    uploadedPhoto = await media.photo(cleanItemPhoto, 'items');
-    cleanItemPhoto = uploadedPhoto?.url || null;
     reportConnection=await db.getConnection();await reportConnection.beginTransaction();
     const [claimed]=await reportConnection.execute('UPDATE REPORT_RESERVATIONS SET used=1 WHERE id=? AND userID=? AND used=0',[reservation.id,userID]);
     if(!claimed.affectedRows){const error=new Error('This report ID has already been submitted.');error.status=409;throw error;}
@@ -934,16 +1027,37 @@ app.get('/api/locations', async (req, res) => {
   }
 });
 
+const APPROVED_PICKUP_LOCATIONS = ['Guard House - Main Gate', 'Guard House - Green Gate'];
+app.get('/api/pickup-locations', async (req, res) => {
+  try {
+    const [locations] = await db.execute(
+      'SELECT locationID, storageName, building, photoData FROM STORAGE_LOCATIONS WHERE storageName IN (?, ?) ORDER BY storageName ASC',
+      APPROVED_PICKUP_LOCATIONS
+    );
+    res.json(locations);
+  } catch (err) {
+    res.status(500).json({ error: 'Could not fetch pickup locations.' });
+  }
+});
+
 /* ================= REGISTER WITH OTP ================= */
 
 app.post('/api/register', async (req, res) => {
-  const { name, email, password, role } = req.body;
+  const { name, email, password, role, responsibilityAgreement } = req.body;
 
   const campusEmailPattern = /^[a-zA-Z]+(\.[a-zA-Z]+)+@carsu\.edu\.ph$/;
-  const visitorEmailPattern = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
   if (!name || !email || !password || !role) {
     return res.status(400).json({ error: "All fields are required." });
+  }
+  if (role === 'Visitor') {
+    return res.status(403).json({ error: 'Visitor registration is no longer available.', code: 'VISITOR_DISABLED' });
+  }
+  if (!['Student', 'Staff'].includes(role)) {
+    return res.status(400).json({ error: 'Invalid role.' });
+  }
+  if (responsibilityAgreement !== true) {
+    return res.status(400).json({ error: 'Please agree to the ASA community and responsible use terms.' });
   }
 
   const userName = usernameFromRegistration(name, email);
@@ -958,16 +1072,6 @@ app.post('/api/register', async (req, res) => {
     return res.status(400).json({
       error: "Email must follow firstname.lastname@carsu.edu.ph format."
     });
-  }
-
-  if (role === "Visitor" && !visitorEmailPattern.test(email)) {
-    return res.status(400).json({
-      error: "Please enter a valid email address."
-    });
-  }
-
-  if (!["Student", "Staff", "Visitor"].includes(role)) {
-    return res.status(400).json({ error: "Invalid role." });
   }
 
   try {
@@ -989,8 +1093,8 @@ app.post('/api/register', async (req, res) => {
     const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
 
     await db.execute(`
-      INSERT INTO USERS (userName, email, password, role, userStatus)
-      VALUES (?, ?, ?, ?, 'pending')
+      INSERT INTO USERS (userName, email, password, role, userStatus, responsibilityAgreedAt)
+      VALUES (?, ?, ?, ?, 'pending', NOW())
     `, [userName, email, hashedPassword, role]);
 
     await db.execute(`
@@ -1247,6 +1351,11 @@ app.get('/api/claims/my', authenticateToken, async (req, res) => {
         c.claimStatus,
         (c.attachment IS NOT NULL) AS hasAttachment,
         c.createdAt,
+        c.pickupLocation,
+        c.pickupSchedule,
+        c.adminNote,
+        c.retrievedAt,
+        i.itemID,
         i.title AS itemTitle,
         i.itemType,
         i.description
@@ -1258,6 +1367,54 @@ app.get('/api/claims/my', authenticateToken, async (req, res) => {
     res.json(rows);
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
+  }
+});
+
+app.put('/api/claims/:id/retrieved', authenticateToken, async (req, res) => {
+  let connection;
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    const [[claim]] = await connection.execute(
+      `SELECT claimID, userID, itemID, claimStatus, retrievedAt
+       FROM CLAIMS WHERE claimID = ? AND userID = ? LIMIT 1 FOR UPDATE`,
+      [req.params.id, req.user.userID]
+    );
+    if (!claim) {
+      await connection.rollback();
+      return res.status(404).json({ error: 'Claim not found.' });
+    }
+    if (claim.claimStatus !== 'approved') {
+      await connection.rollback();
+      return res.status(409).json({ error: 'Only an approved claim can be confirmed as picked up.' });
+    }
+    const newlyRetrieved = !claim.retrievedAt;
+    if (newlyRetrieved) {
+      await connection.execute(
+        'UPDATE CLAIMS SET retrievedAt = NOW() WHERE claimID = ? AND userID = ? AND retrievedAt IS NULL',
+        [claim.claimID, req.user.userID]
+      );
+      const [admins] = await connection.execute("SELECT userID FROM USERS WHERE LOWER(role) IN ('admin','administrator') AND userStatus = 'active'");
+      const message = `The claimant confirmed pickup for claim #${claim.claimID}.`;
+      for (const admin of admins) {
+        await connection.execute(
+          'INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)',
+          [admin.userID, claim.itemID, message]
+        );
+      }
+    }
+    const [[updatedClaim]] = await connection.execute('SELECT retrievedAt FROM CLAIMS WHERE claimID = ?', [claim.claimID]);
+    await connection.commit();
+    if (newlyRetrieved) {
+      realtime.emitToRole('admin', 'notifications-changed', { reason: 'claim-retrieved', claimID: claim.claimID });
+      realtime.emitToRole('admin', 'claims-changed', { reason: 'claim-retrieved', claimID: claim.claimID });
+    }
+    res.json({ message: 'Pickup confirmed.', retrievedAt: updatedClaim.retrievedAt });
+  } catch (err) {
+    if (connection) await connection.rollback().catch(() => {});
+    res.status(500).json({ error: err.message || 'Could not confirm pickup.' });
+  } finally {
+    connection?.release();
   }
 });
 
@@ -1466,10 +1623,8 @@ const pageRoutes = {
   '/selection': 'login/selection.html',
   '/signup/student': 'login/signupStud.html',
   '/signup/staff': 'login/signupStaff.html',
-  '/signup/visitor': 'login/signupVisitor.html',
   '/student': 'user/student.html',
   '/staff': 'user/staff.html',
-  '/visitor': 'user/visitor.html',
   '/admin': 'user/admin.html',
   '/guest': 'user/guest.html',
   '/dashboard': 'user/dashboard.html',
@@ -1503,9 +1658,12 @@ async function startServer() {
     await ensureDatabaseColumns();
     await require('./routes/profiles').initialize();
     await chatRoutes.initialize();
+    await issueReportRoutes.initialize();
     await require('./matching').initialize();
     require('./matching').scan();
     setInterval(() => require('./matching').scan(), 60000).unref();
+    await sweepFoundRetentionReminders();
+    setInterval(sweepFoundRetentionReminders, 24 * 60 * 60 * 1000).unref();
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });

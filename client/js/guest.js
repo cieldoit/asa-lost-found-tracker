@@ -37,6 +37,7 @@ class GuestHeader extends HTMLElement {
           </nav>
 
           <div class="header-right">
+            <a href="/ASA_details/about.html#contact" class="gbtn gbtn-outline">Help Center</a>
             <a href="/login/login.html" class="gbtn gbtn-primary">Login</a>
           </div>
         </header>
@@ -176,7 +177,7 @@ function renderGuestItems(containerId, items) {
       >
         <div class="card-img-wrap">
           ${imageMarkup}
-          <span class="badge badge-${item.itemType}">${item.itemType.toUpperCase()}</span>
+          ${window.FoundRetention?.badgeMarkup(item) || ''}
         </div>
 
         <div class="card-info">

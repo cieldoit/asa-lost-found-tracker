@@ -1,7 +1,7 @@
 /* ============================================================
    JAVASCRIPT – Admin header + Dashboard logic + Settings
 ============================================================ */
-const PICKUP_LOCATIONS = ["CAA LSG Office","CCIS LSG Office","CED LSG Office","CEGS LSG Office","CHASS LSG Office","CMNS LSG Office","COFES LSG Office","Guard House - Main Gate","Guard House - Green Gate"];
+const PICKUP_LOCATIONS = ["Guard House - Main Gate","Guard House - Green Gate"];
 const DASH_API_BASE = window.ASA_API_BASE || `${window.location.origin}/api`;
 const DASH_TOKEN = localStorage.getItem('asa_token') || localStorage.getItem('token');
 const DASH_ROLE = window.Auth?.getRole?.() || localStorage.getItem('asa_role') || localStorage.getItem('role');
@@ -884,7 +884,10 @@ function ensureDashClaimDecisionModal() {
       <input type="hidden" id="dashClaimDecisionAction">
       <div id="dashClaimApproveFields">
         <label class="form-label">Storage / Pick-Up Location</label>
-        <input class="form-input" id="dashClaimPickupLocation" readonly>
+        <select class="form-input" id="dashClaimPickupLocation">
+          <option value="Guard House - Main Gate">Guard House - Main Gate</option>
+          <option value="Guard House - Green Gate">Guard House - Green Gate</option>
+        </select>
         <label class="form-label" style="margin-top:12px">Available Schedule</label>
         <input class="form-input" id="dashClaimPickupSchedule" placeholder="Example: May 18, 2026, 9:00 AM - 4:00 PM">
       </div>
@@ -912,7 +915,9 @@ function openDashClaimDecisionModal(claimID, action, itemTitle = 'this item', pi
     ? `Tell the claimant when to verify ownership and pick up "${itemTitle}".`
     : `Tell the claimant why the request for "${itemTitle}" was rejected.`;
   document.getElementById('dashClaimApproveFields').style.display = action === 'approve' ? 'block' : 'none';
-  document.getElementById('dashClaimPickupLocation').value = pickupLocation || 'Stored location not specified';
+  document.getElementById('dashClaimPickupLocation').value = ['Guard House - Main Gate', 'Guard House - Green Gate'].includes(pickupLocation)
+    ? pickupLocation
+    : 'Guard House - Main Gate';
   document.getElementById('dashClaimPickupSchedule').value = '';
   document.getElementById('dashClaimAdminNote').value = '';
   modal.classList.add('active');
@@ -926,6 +931,7 @@ async function submitDashClaimDecision() {
   const claimID = document.getElementById('dashClaimDecisionID').value;
   const action = document.getElementById('dashClaimDecisionAction').value;
   const payload = {
+    pickupLocation: document.getElementById('dashClaimPickupLocation').value,
     pickupSchedule: document.getElementById('dashClaimPickupSchedule').value.trim(),
     adminNote: document.getElementById('dashClaimAdminNote').value.trim()
   };

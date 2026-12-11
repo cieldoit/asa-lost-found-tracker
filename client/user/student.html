@@ -8,7 +8,9 @@
 <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <link rel="stylesheet" href="../user/css/script.css" />
-<script src="/js/report-code.js"></script></head>
+  <link rel="stylesheet" href="/user/css/reporting-guidance.css" />
+<script src="/js/report-code.js"></script>  <link rel="stylesheet" href="/responsive.css">
+</head>
 <body>
   <div id="toast-container"></div>
   <student-header id="siteHeader"></student-header>
@@ -122,21 +124,9 @@
       <div class="items-grid" id="foundItemsGrid"></div>
     </div>
   </div>
-  <div class="page" id="page-post">
-    <div class="home-container">
-      <div class="post-wrap">
-        <h2>Post Item</h2>
-        <p>Lost something important or found an item that doesn't belong to you? Start by selecting whether the item is lost or found.</p>
-        <div class="post-choices">
-          <button class="choice-btn choice-lost" onclick="showPage('report-lost')">Lost Item</button>
-          <button class="choice-btn choice-found" onclick="showPage('report-found')">Found Item</button>
-        </div>
-      </div>
-    </div>
-  </div>
   <div class="page" id="page-report-lost">
     <div class="home-container">
-      <button class="form-back-btn" onclick="showPage('post')">← Report Lost Item</button>
+      <button class="form-back-btn" onclick="showPage('dashboard')">← Back to Dashboard</button>
       <div class="form-layout">
         <div class="form-card">
           <div class="form-group">
@@ -180,7 +170,7 @@
   </div>
   <div class="page" id="page-report-found">
     <div class="home-container">
-      <button class="form-back-btn" onclick="showPage('post')">← Report Found Item</button>
+      <button class="form-back-btn" onclick="showPage('dashboard')">← Back to Dashboard</button>
       <div class="form-card" style="max-width:640px;margin:0 auto;">
         <div class="form-group"><label for="finderName">Name of the person who found the item *</label><input class="form-input" id="finderName" maxlength="100" placeholder="Full name" required></div><div class="form-group"><label for="finderContact">Finder contact information *</label><input class="form-input" id="finderContact" maxlength="160" placeholder="Phone number or email address" required><p>Contact information is available to you and administrators, not public listings.</p></div><div class="form-group">
           <label class="form-label">Item Title <span style="color:var(--red-text)">*</span></label>
@@ -315,8 +305,12 @@
     .catch(function () { return []; });
 </script>
 <script src="/js/api.js"></script>
+<script src="/js/responsibility-reminder.js"></script>
 <script src="/js/item-placeholder.js"></script>
+<script src="/js/found-retention.js"></script>
+<script src="/js/reporting-guidance.js"></script>
 <script src="/js/student.js"></script>
 <script src="/js/chat.js"></script>
-<script src="/js/profile-privacy-settings.js"></script><script src="/js/report-reservation.js"></script></body>
+<script src="/js/my-claims.js"></script>
+<script src="/js/profile-privacy-settings.js"></script><script src="/js/issue-reports.js"></script></body>
 </html>

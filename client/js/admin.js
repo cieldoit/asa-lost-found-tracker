@@ -3,7 +3,7 @@
 // ==============================================================
 const DEFAULT_LOCATIONS = ["Guard House","Overpass","CSU Milk Processing Facility","CED Building","CHED Caraga Regional Office","Gasoline Station","Food Tech. Building","Food Innovation Center","Agro-Workshop/ CAA TESDA","Tissue Culture Laboratory","CAA Building","Green House","H.E.R.O Learning Commons","S & T Building","Hostel Building (e.i Clinic Office)","Executive House","Diagnostic Laboratory","Farm Mechanization Center","New Administration Building","Old Administration Building","Oval","ORGMS Office/ Bookstore","Annex 3/ Senior High School","University Gymnasium & Cultural Center","Physical Fitness Office","Old CAS Building","Kinaadman Building","CEIT Annex Building","Hiraya Building","Hinang Building","Chapel","Eco-Lodge","Old Farm Mechanization Center","Old Gents' Dormitory","Pig Pens","Native Chicken House","OATC","Vermi House/ Nursery/ Poultry","Botanical Garden","COFES Annex","Annex 2 Building","DOST Building","COFES Building","COFES Classroom/ Hostel","New Gents' Dormitory","Micoriza Office","Wood Workshop/ Tech Voc Building","Rooting Recovery Facility","New Ladies' Dormitory"];
 const DEFAULT_CATEGORIES = ["Electronics","Clothing","Accessories","Documents","Books","Keys","Others"];
-const PICKUP_LOCATIONS = ["CAA LSG Office","CCIS LSG Office","CED LSG Office","CEGS LSG Office","CHASS LSG Office","CMNS LSG Office","COFES LSG Office","Guard House - Main Gate","Guard House - Green Gate"];
+const PICKUP_LOCATIONS = ["Guard House - Main Gate","Guard House - Green Gate"];
 const ADMIN_API_BASE = window.API_BASE || window.ASA_API_BASE || `${window.location.origin}/api`;
 const token = window.Auth?.getToken?.() || localStorage.getItem("asa_token") || localStorage.getItem("token");
 const role = window.Auth?.getRole?.() || localStorage.getItem("asa_role") || localStorage.getItem("role");
@@ -47,14 +47,14 @@ function populateSelect(selectId, items) { const sel = document.getElementById(s
 function populateAllSelects() { ['lostCat','foundCat'].forEach(id => populateSelect(id, categories)); ['lostCatFilter','foundCatFilter'].forEach(id => { const sel = document.getElementById(id); if(sel) sel.innerHTML = '<option value="">All Categories</option>' + categories.map(c => `<option value="${c}">${c}</option>`).join(''); }); ['lostLoc','foundLoc'].forEach(id => { const sel = document.getElementById(id); if(sel) sel.innerHTML = '<option value="">Select Location</option>' + locations.map(l => `<option value="${l}">${l}</option>`).join(''); }); const pickup = document.getElementById('foundPickup'); if (pickup) { const cur = pickup.value; pickup.innerHTML = '<option value="">Where is the item kept now<i class="fa-solid fa-check" aria-hidden="true"></i></option>' + pickupLocations.map(l => `<option value="${l}">${l}</option>`).join(''); if (cur && pickupLocations.includes(cur)) pickup.value = cur; } updateFoundPickupPreview(); }
 async function loadAdminMeta() {
   try {
-    const [dbCategories, dbLocations] = await Promise.all([MetaAPI.getCategories(), MetaAPI.getLocations()]);
+    const [dbCategories, dbLocations, dbPickupLocations] = await Promise.all([MetaAPI.getCategories(), MetaAPI.getLocations(), MetaAPI.getPickupLocations()]);
     if (Array.isArray(dbCategories) && dbCategories.length) {
       categories = dbCategories.map(c => c.categoryName);
       categoryIdByName = Object.fromEntries(dbCategories.map(c => [c.categoryName, c.categoryID]));
     }
     if (Array.isArray(dbLocations) && dbLocations.length) {
       locations = dbLocations.map(l => l.storageName || l.building).filter(Boolean);
-      pickupLocations = [...locations];
+      pickupLocations = dbPickupLocations.map(l => l.storageName || l.building).filter(Boolean);
       locationIdByName = Object.fromEntries(dbLocations.map(l => [l.storageName || l.building, l.locationID]).filter(([name]) => !!name));
       buildingPhotos = Object.fromEntries(dbLocations.map(l => [l.storageName || l.building, l.photoData]).filter(([name, photo]) => !!name && !!photo));
     }
@@ -184,7 +184,6 @@ async function submitLostItem() {
         description,
         dateOccured: new Date().toISOString().slice(0, 10),
         itemType: "lost",
-        reservationID: (await ReportReservation.get("lost")).reservationID,
         categoryID,
         locationID: null,
         locationDetail,
@@ -195,12 +194,10 @@ async function submitLostItem() {
     const data = await res.json();
 
     if (!res.ok) throw new Error(data.error || "Failed to post lost item");
-    ReportReservation.clear("lost");
-
    showToast(
   "success",
   "Lost Item",
-  `"${title}" has been posted successfully.`
+  `"${title}" has been posted successfully. Report ID: ${data.reportCode}.`
 );
 
 await loadAdminStats();
@@ -257,7 +254,6 @@ async function submitFoundItem() {
         description,
         dateOccured: new Date().toISOString().slice(0, 10),
         itemType: "found",
-        reservationID: (await ReportReservation.get("found")).reservationID,
         finderName, finderContact,
         categoryID,
         locationID,
@@ -269,13 +265,12 @@ async function submitFoundItem() {
 
     if (!res.ok) throw new Error(data.error || "Failed to post found item");
 
-    ReportReservation.clear("found");
     document.getElementById("foundFinderName").value="";
     document.getElementById("foundFinderContact").value="";
     showToast(
   "success",
   "Found Item",
-  `"${title}" has been posted successfully.`
+  `"${title}" has been posted successfully. Report ID: ${data.reportCode}.`
 );
 
 await loadAdminStats();
@@ -852,7 +847,7 @@ function updateBuildingThumbnails() {
   });
 }
 function syncAdminPageUrl(page) {
-  const hashPages = new Set(['lost', 'found', 'post', 'my-posts', 'claims', 'users', 'appeals', 'chat']);
+  const hashPages = new Set(['lost', 'found', 'my-posts', 'claims', 'users', 'appeals', 'chat', 'issue-reports']);
   const target = hashPages.has(page) ? `/admin#${page}` : '/admin';
   if (window.location.pathname + window.location.hash !== target) {
     window.history.replaceState({}, '', target);
@@ -878,6 +873,8 @@ function hydrateAdminStatsFromCache() {
 function closeSuccessPopup() { document.getElementById('successPopup').classList.remove('active'); showPage('dashboard'); }
 let currentPage='dashboard';
 function showPage(page) {
+  if (window.ASAReportGuidance?.intercept(page)) return;
+  if (page === 'post') page = 'dashboard';
   document.querySelectorAll('.page').forEach(p=>p.classList.remove('active'));
   const el=document.getElementById('page-'+page);
   if(el) {
@@ -886,7 +883,7 @@ function showPage(page) {
   }
   const header = document.querySelector('admin-header');
   addAdminManagementNav(header);
-  header?.setActivePage(page);
+  header?.setActivePage(['report-lost', 'report-found'].includes(page) ? 'dashboard' : page);
   syncAdminPageUrl(page);
   if(window.closeAllDropdowns) window.closeAllDropdowns();
   const mobileNav=document.getElementById('mobileNav');
@@ -895,6 +892,7 @@ function showPage(page) {
   if (page === 'users') loadAdminUsers();
   if (page === 'appeals') loadAdminAppeals();
   if (page === 'my-posts') loadAdminMyPosts();
+  if (page === 'issue-reports') window.ASAIssueReports?.loadAdminReports();
   window.scrollTo({top:0,behavior:'smooth'});
 }
 function closeAllDropdowns() { const hdr=document.querySelector('admin-header'); if(hdr){ hdr.querySelector('#headerProfileDropdown')?.classList.remove('show'); hdr.querySelector('#headerNotifDropdown')?.classList.remove('show'); } }
@@ -909,21 +907,29 @@ function addAdminManagementNav(header) {
   if (!header) return;
   const mainNav = header.querySelector('.main-nav');
   const mobileNav = header.querySelector('#mobileNav');
-  const postNav = header.querySelector('#anav-my-posts') || header.querySelector('#anav-post');
-  const mobilePostNav = header.querySelector('#amnav-my-posts') || header.querySelector('#amnav-post');
-  if (!header.querySelector('#anav-claims') && mainNav && postNav) {
-    postNav.insertAdjacentHTML('afterend', adminNavButton('claims', 'fa-solid fa-clipboard-check', 'Claims'));
+  const desktopAnchor = header.querySelector('#anav-claims') || header.querySelector('#anav-found');
+  const mobileAnchor = header.querySelector('#amnav-claims') || header.querySelector('#amnav-found');
+  if (!header.querySelector('#anav-claims') && mainNav && desktopAnchor) {
+    desktopAnchor.insertAdjacentHTML('afterend', adminNavButton('claims', 'fa-solid fa-clipboard-check', 'Claims'));
   }
-  if (!header.querySelector('#amnav-claims') && mobileNav && mobilePostNav) {
-    mobilePostNav.insertAdjacentHTML('afterend', adminNavButton('claims', 'fa-solid fa-clipboard-check', 'Claims', true));
+  if (!header.querySelector('#amnav-claims') && mobileNav && mobileAnchor) {
+    mobileAnchor.insertAdjacentHTML('afterend', adminNavButton('claims', 'fa-solid fa-clipboard-check', 'Claims', true));
   }
   if (!header.querySelector('#anav-chat') && mainNav) {
-    const claims = header.querySelector('#anav-claims') || postNav;
+    const claims = header.querySelector('#anav-claims') || header.querySelector('#anav-found');
     claims?.insertAdjacentHTML('afterend', adminNavButton('chat', 'fa-solid fa-comments', 'Chat').replace('</button>', '<span class="chat-nav-unread" id="adminChatUnreadBadge" hidden></span></button>'));
   }
   if (!header.querySelector('#amnav-chat') && mobileNav) {
-    const claims = header.querySelector('#amnav-claims') || mobilePostNav;
+    const claims = header.querySelector('#amnav-claims') || header.querySelector('#amnav-found');
     claims?.insertAdjacentHTML('afterend', adminNavButton('chat', 'fa-solid fa-comments', 'Chat', true).replace('</button>', '<span class="chat-nav-unread" id="adminMobileChatUnreadBadge" hidden></span></button>'));
+  }
+  if (!header.querySelector('#anav-issue-reports') && mainNav) {
+    (header.querySelector('#anav-chat') || header.querySelector('#anav-claims') || header.querySelector('#anav-found'))
+      ?.insertAdjacentHTML('afterend', adminNavButton('issue-reports', 'fa-solid fa-bug', 'Issue Reports'));
+  }
+  if (!header.querySelector('#amnav-issue-reports') && mobileNav) {
+    (header.querySelector('#amnav-chat') || header.querySelector('#amnav-claims') || header.querySelector('#amnav-found'))
+      ?.insertAdjacentHTML('afterend', adminNavButton('issue-reports', 'fa-solid fa-bug', 'Issue Reports', true));
   }
   refreshAdminChatUnread();
 }
@@ -1044,7 +1050,7 @@ async function ensureAdminSession() {
 class AdminHeader extends HTMLElement {
   connectedCallback() { this.render(); this.initListeners(); }
   render() {
-    this.innerHTML = `<div><header class="home-header"><a class="logo-link" href="/" aria-label="ASA home"><img src="/ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo"></a><nav class="main-nav"><button class="nav-item active" id="anav-dashboard" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><button class="nav-item" id="anav-lost" onclick="showPage('lost')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="nav-item" id="anav-found" onclick="showPage('found')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button><button class="nav-item" id="anav-post" onclick="showPage('post')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>Post Item</button></nav><div class="header-right"><div class="notif-container"><button class="notif-btn" id="headerNotifBtn" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><div class="notif-badge-dot hidden" id="headerNotifDot">1</div></button><div class="notif-dropdown" id="headerNotifDropdown"><div class="notif-panel-header"><h3>Notifications</h3><span class="mark-read" id="headerMarkRead">Mark all as read</span></div><div class="notif-list" id="headerNotifList"><div class="notif-item unread"><div class="notif-icon-box admin-bg"><i class="fa-solid fa-shield-halved"></i></div><div class="notif-text"><p><strong>Admin!</strong> Full control over listings.</p><span class="notif-time">Just now</span></div><div class="status-dot"></div></div></div><div class="notif-panel-footer"><button type="button" id="headerSeeAllNotif">See all notifications</button></div></div></div><div class="profile-wrap"><button class="profile-btn" id="headerProfileBtn"><div class="profile-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><span class="profile-name" id="headerProfileName">CCIS Admin</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></button><div class="dropdown-content" id="headerProfileDropdown"><div class="user-info"><div class="pd-name" id="headerDropName">CCIS Admin</div><div class="pd-role">Administrator</div></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><a href="/dashboard" class="dropdown-item" onclick="closeAllDropdowns();"><i class="fa-solid fa-chart-line" style="width:16px;color:var(--text-muted)"></i> Dashboard</a><button class="dropdown-item" onclick="showPage('settings');closeAllDropdowns();"><i class="fa-solid fa-gear" style="width:16px;color:var(--text-muted)"></i> Settings</button><a href="/login/login.html" class="dropdown-item logout-item" onclick="window.Auth?.logout?.(); return false;"><i class="fa-solid fa-right-from-bracket" style="width:16px"></i> Log Out</a></div></div><button class="mobile-nav-toggle" onclick="toggleMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button></div></header><div class="mobile-nav" id="mobileNav"><button class="mnav-item active" id="amnav-dashboard" onclick="showPage('dashboard');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><a class="mnav-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><button class="mnav-item" id="amnav-lost" onclick="showPage('lost');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="mnav-item" id="amnav-found" onclick="showPage('found');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button><button class="mnav-item" id="amnav-post" onclick="showPage('post');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="10"/><path d="M12 8v8M8 12h8"/></svg>Post Item</button><button class="mnav-item" onclick="showPage('settings');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/></svg>Settings</button></div></div>`;
+    this.innerHTML = `<div><header class="home-header"><a class="logo-link" href="/" aria-label="ASA home"><img src="/ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo"></a><nav class="main-nav"><button class="nav-item active" id="anav-dashboard" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><button class="nav-item" id="anav-lost" onclick="showPage('lost')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="nav-item" id="anav-found" onclick="showPage('found')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button></nav><div class="header-right"><div class="notif-container"><button class="notif-btn" id="headerNotifBtn" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><div class="notif-badge-dot hidden" id="headerNotifDot">1</div></button><div class="notif-dropdown" id="headerNotifDropdown"><div class="notif-panel-header"><h3>Notifications</h3><span class="mark-read" id="headerMarkRead">Mark all as read</span></div><div class="notif-list" id="headerNotifList"><div class="notif-item unread"><div class="notif-icon-box admin-bg"><i class="fa-solid fa-shield-halved"></i></div><div class="notif-text"><p><strong>Admin!</strong> Full control over listings.</p><span class="notif-time">Just now</span></div><div class="status-dot"></div></div></div><div class="notif-panel-footer"><button type="button" id="headerSeeAllNotif">See all notifications</button></div></div></div><div class="profile-wrap"><button class="profile-btn" id="headerProfileBtn"><div class="profile-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><span class="profile-name" id="headerProfileName">CCIS Admin</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></button><div class="dropdown-content" id="headerProfileDropdown"><div class="user-info"><div class="pd-name" id="headerDropName">CCIS Admin</div><div class="pd-role">Administrator</div></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><a href="/dashboard" class="dropdown-item" onclick="closeAllDropdowns();"><i class="fa-solid fa-chart-line" style="width:16px;color:var(--text-muted)"></i> Dashboard</a><button class="dropdown-item" onclick="showPage('settings');closeAllDropdowns();"><i class="fa-solid fa-gear" style="width:16px;color:var(--text-muted)"></i> Settings</button><a href="/login/login.html" class="dropdown-item logout-item" onclick="window.Auth?.logout?.(); return false;"><i class="fa-solid fa-right-from-bracket" style="width:16px"></i> Log Out</a></div></div><button class="mobile-nav-toggle" onclick="toggleMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button></div></header><div class="mobile-nav" id="mobileNav"><button class="mnav-item active" id="amnav-dashboard" onclick="showPage('dashboard');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><a class="mnav-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><button class="mnav-item" id="amnav-lost" onclick="showPage('lost');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="mnav-item" id="amnav-found" onclick="showPage('found');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button><button class="mnav-item" onclick="showPage('settings');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/></svg>Settings</button></div></div>`;
   }
 
 initListeners() {
@@ -1106,7 +1112,7 @@ initListeners() {
     }
   });
 }
-  setActivePage(page) { ['dashboard','lost','found','post','my-posts','claims','users','appeals','chat'].forEach(p=>{ this.querySelector(`#anav-${p}`)?.classList.remove('active'); this.querySelector(`#amnav-${p}`)?.classList.remove('active'); }); this.querySelector(`#anav-${page}`)?.classList.add('active'); this.querySelector(`#amnav-${page}`)?.classList.add('active'); }
+  setActivePage(page) { const navPage = ['post','report-lost','report-found'].includes(page) ? 'dashboard' : page; ['dashboard','lost','found','my-posts','claims','users','appeals','chat','issue-reports'].forEach(p=>{ this.querySelector(`#anav-${p}`)?.classList.remove('active'); this.querySelector(`#amnav-${p}`)?.classList.remove('active'); }); this.querySelector(`#anav-${navPage}`)?.classList.add('active'); this.querySelector(`#amnav-${navPage}`)?.classList.add('active'); }
   setUsername(name) { const n1=this.querySelector('#headerProfileName'), n2=this.querySelector('#headerDropName'); if(n1) n1.textContent=name; if(n2) n2.textContent=name; }
   renderNotifications(notifs) {
 
@@ -1460,7 +1466,10 @@ function ensureClaimDecisionModal() {
       <input type="hidden" id="claimDecisionAction">
       <div id="claimApproveFields">
         <label class="form-label">Storage / Pick-Up Location</label>
-        <input class="form-input" id="claimPickupLocation" readonly>
+        <select class="form-input" id="claimPickupLocation">
+          <option value="Guard House - Main Gate">Guard House - Main Gate</option>
+          <option value="Guard House - Green Gate">Guard House - Green Gate</option>
+        </select>
         <label class="form-label" style="margin-top:12px">Available Schedule</label>
         <input class="form-input" id="claimPickupSchedule" placeholder="Example: May 18, 2026, 9:00 AM - 4:00 PM">
       </div>
@@ -1488,7 +1497,9 @@ function openClaimDecisionModal(claimID, action, itemTitle = 'this item', pickup
     ? `Tell the claimant when to verify ownership and pick up "${itemTitle}".`
     : `Tell the claimant why the request for "${itemTitle}" was rejected.`;
   document.getElementById('claimApproveFields').style.display = action === 'approve' ? 'block' : 'none';
-  document.getElementById('claimPickupLocation').value = pickupLocation || 'Stored location not specified';
+  document.getElementById('claimPickupLocation').value = ['Guard House - Main Gate', 'Guard House - Green Gate'].includes(pickupLocation)
+    ? pickupLocation
+    : 'Guard House - Main Gate';
   document.getElementById('claimPickupSchedule').value = '';
   document.getElementById('claimAdminNote').value = '';
   modal.classList.add('active');
@@ -1502,6 +1513,7 @@ async function submitClaimDecision() {
   const claimID = document.getElementById('claimDecisionID').value;
   const action = document.getElementById('claimDecisionAction').value;
   const payload = {
+    pickupLocation: document.getElementById('claimPickupLocation').value,
     pickupSchedule: document.getElementById('claimPickupSchedule').value.trim(),
     adminNote: document.getElementById('claimAdminNote').value.trim()
   };
@@ -1569,7 +1581,6 @@ window.submitClaimDecision = submitClaimDecision;
 function buildAdminItemCard(item) {
   const isLost = item.itemType === "lost";
   const categoryName = item.category || item.categoryName || "General";
-  const statusClass = { pending: 'badge-pending', approved: 'badge-approved', rejected: 'badge-danger', claimed: 'badge-claimed' }[item.itemStatus] || 'badge-pending';
   const card = document.createElement("div");
   card.className = "item-card";
   card.dataset.itemId = item.itemID;
@@ -1596,8 +1607,7 @@ function buildAdminItemCard(item) {
         : !isLost && pickupPhoto
           ? `<img src="${pickupPhoto}" alt="${pickupName} building photo">`
           : fallbackImage}
-      <span class="badge badge-${item.itemType}">${item.itemType.toUpperCase()}</span>
-      <span class="badge ${statusClass}">${item.itemStatus.toUpperCase()}</span>
+      ${window.FoundRetention?.badgeMarkup(item) || ''}
     </div>
     <div class="card-info">
       <h3>${item.title}</h3>
@@ -1713,7 +1723,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('focus', loadAdminNotifications);
   window.addEventListener('focus', refreshAdminChatUnread);
   await adminItemsReady;
-  const hashPage = { '#lost': 'lost', '#found': 'found', '#post': 'post', '#claims': 'claims', '#users': 'users', '#appeals': 'appeals', '#chat': 'chat' }[window.location.hash];
+  const hashPage = { '#lost': 'lost', '#found': 'found', '#post': 'dashboard', '#claims': 'claims', '#users': 'users', '#appeals': 'appeals', '#chat': 'chat', '#issue-reports': 'issue-reports' }[window.location.hash];
   if (hashPage) showPage(hashPage);
 
   buildTagEditor('catTagsEditor', categories, populateAllSelects);
@@ -1847,7 +1857,9 @@ async function loadAdminUsers() {
         <td><span class="badge badge-${u.role === 'Admin' ? 'claimed' : 'pending'}">${u.role}</span></td>
         <td><span class="badge badge-${u.userStatus === 'active' ? 'claimed' : 'danger'}">${u.userStatus}</span></td>
         <td>
-          ${u.userStatus === 'active'
+          ${u.roleDisabled
+            ? '<span aria-label="Disabled account">—</span>'
+            : u.userStatus === 'active'
             ? `<button class="btn-action btn-reject" onclick="setUserStatus(${u.userID}, 'suspended', this)">Suspend</button>`
             : `<button class="btn-action btn-approve" onclick="setUserStatus(${u.userID}, 'active', this)">Activate</button>`
           }

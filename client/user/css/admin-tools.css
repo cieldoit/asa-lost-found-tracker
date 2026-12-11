@@ -98,7 +98,7 @@
 .storage-photo-label{padding:10px 12px;background:var(--green-light);color:var(--green);font-family:inherit;font-size:12px;line-height:1.5}
 .storage-photo-label strong{font-weight:700}.storage-photo-label p{font-size:11px;color:var(--text-muted);margin:2px 0 0}
 
-/* Shared Settings layout for Student, Staff, Visitor and Admin. */
+/* Shared Settings layout for Student, Staff and Admin. */
 #page-settings .settings-page-wrap{max-width:1240px;margin:0 auto;align-items:flex-start;min-height:0;gap:24px;padding:24px}
 #page-settings .settings-sidebar-panel{width:230px;height:auto;min-height:0;top:100px;padding:20px 14px;border:1px solid var(--border);border-radius:12px;gap:24px}
 #page-settings .settings-sidebar-panel h2{font-size:20px;padding-left:10px;margin-bottom:16px}

@@ -638,6 +638,11 @@ body { font-family:'Poppins',sans-serif; background:var(--bg); color:var(--text-
   color:var(--text-muted);
   background:#f9fafb;
 }
+#page-claims .admin-table thead th {
+  color:var(--text-primary);
+  background:var(--yellow);
+  border-bottom-color:#e2c900;
+}
 .admin-table td {
   font-size:13px;
   color:var(--text-mid);

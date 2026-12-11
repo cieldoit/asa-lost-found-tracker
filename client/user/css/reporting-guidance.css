@@ -1,0 +1,18 @@
+.asa-report-guidance-backdrop{position:fixed;inset:0;z-index:4000;display:grid;place-items:center;padding:20px;background:rgba(15,23,42,.58);backdrop-filter:blur(3px)}
+.asa-report-guidance-backdrop[hidden]{display:none!important}
+.asa-report-guidance-dialog{position:relative;width:min(100%,520px);max-height:calc(100vh - 40px);overflow:auto;padding:32px;background:#fff;border:1px solid #e2e8f0;border-radius:22px;box-shadow:0 24px 70px rgba(15,23,42,.28);font-family:inherit;color:#111827}
+.asa-report-guidance-close{position:absolute;top:14px;right:16px;width:38px;height:38px;border:0;border-radius:50%;background:#f3f4f6;color:#475569;font-size:25px;line-height:1;cursor:pointer}
+.asa-report-guidance-icon{display:grid;place-items:center;width:52px;height:52px;margin:0 0 16px;border-radius:16px;background:#e8f5ed;color:#1a5c2a;font-size:22px}
+.asa-report-guidance-eyebrow{margin:0 0 6px;color:#1a5c2a;font-size:13px;font-weight:700;letter-spacing:.08em;text-transform:uppercase}
+.asa-report-guidance-dialog h2{margin:0 38px 10px 0;color:#111827;font-size:24px;line-height:1.25;font-weight:800}
+.asa-report-guidance-dialog p:not(.asa-report-guidance-eyebrow){margin:0;color:#64748b;font-size:15px;line-height:1.65}
+.asa-report-guidance-locations{margin:14px 0 0;padding:14px 18px 14px 38px;border:1px solid #f1d44e;border-left:4px solid #f5cf00;border-radius:12px;background:#fffbed;color:#253247;font-size:15px;line-height:1.75}
+.asa-report-guidance-actions{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:22px}
+.asa-report-guidance-actions:has(> button:only-child){grid-template-columns:minmax(0,232px);justify-content:center}
+.asa-report-guidance-actions button{min-height:48px;padding:11px 16px;border:1px solid #1a5c2a;border-radius:10px;font:inherit;font-size:14px;font-weight:700;cursor:pointer}
+.asa-report-guidance-actions .asa-report-guidance-primary{background:#1a5c2a;color:#fff}
+.asa-report-guidance-actions .asa-report-guidance-secondary{background:#fff;color:#1a5c2a}
+.asa-report-guidance-actions button:hover{filter:brightness(.96)}
+.asa-report-guidance-actions button:focus-visible,.asa-report-guidance-close:focus-visible{outline:3px solid #f5cf00;outline-offset:3px}
+body.asa-report-guidance-open{overflow:hidden}
+@media(max-width:560px){.asa-report-guidance-backdrop{padding:14px}.asa-report-guidance-dialog{padding:26px 20px 20px;border-radius:18px}.asa-report-guidance-dialog h2{font-size:21px}.asa-report-guidance-actions{grid-template-columns:1fr}.asa-report-guidance-actions button{width:100%}}

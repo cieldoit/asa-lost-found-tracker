@@ -37,11 +37,6 @@ const SPA = {
                 template: 'signup-staff',
                 authRequired: false
             },
-            '/signup/visitor': {
-                title: 'Visitor Registration - ASA Lost and Found',
-                template: 'signup-visitor',
-                authRequired: false
-            },
             '/student': {
                 title: 'Student Dashboard - ASA Lost and Found',
                 template: 'student',
@@ -50,11 +45,6 @@ const SPA = {
             '/staff': {
                 title: 'Staff Dashboard - ASA Lost and Found',
                 template: 'staff',
-                authRequired: false
-            },
-            '/visitor': {
-                title: 'Visitor Dashboard - ASA Lost and Found',
-                template: 'visitor',
                 authRequired: false
             },
             '/admin': {
@@ -201,10 +191,8 @@ const SPA = {
             'selection': '/login/selection.html',
             'signup-student': '/login/signupStud.html',
             'signup-staff': '/login/signupStaff.html',
-            'signup-visitor': '/login/signupVisitor.html',
             'student': '/user/student.html',
             'staff': '/user/staff.html',
-            'visitor': '/user/visitor.html',
             'admin': '/user/admin.html',
             'dashboard': '/user/dashboard.html',
             'guest': '/user/guest.html',
@@ -302,7 +290,7 @@ const SPA = {
         }
         
         // Show/Hide main navigation based on page type
-        const hideNavPages = ['login', 'selection', 'signup-student', 'signup-staff', 'signup-visitor', 'guest', 'student', 'staff', 'visitor', 'admin', 'dashboard'];
+        const hideNavPages = ['login', 'selection', 'signup-student', 'signup-staff', 'guest', 'student', 'staff', 'admin', 'dashboard'];
         const mainNav = document.querySelector('nav');
         
         if (mainNav) {

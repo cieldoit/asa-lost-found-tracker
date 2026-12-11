@@ -452,6 +452,7 @@
     @media (max-width: 800px) { .main-logo { width: 122px; height: 54px; } }
     @media (max-width: 480px) { .main-logo { width: 110px; height: 48px; } }
   </style>
+  <link rel="stylesheet" href="/responsive.css">
 </head>
 <body>
 
@@ -583,6 +584,12 @@
                   Role
                 </label>
                 <input class="form-input readonly-input" type="text" value="Student" readonly>
+              </div>
+
+              <div class="form-group responsibility-agreement">
+                <label><input type="checkbox" id="responsibilityAgreement" required>
+                  I agree that other users may view the items I post, and I will use ASA responsibly without actions that could harm others.
+                </label>
               </div>
 
               <button type="submit" class="btn-submit">
@@ -839,7 +846,11 @@
       hasError = true;
     }
 
-    if (hasError) return;
+  if (hasError) return;
+  if (!document.getElementById('responsibilityAgreement')?.checked) {
+    showToast('Please agree to the ASA community and responsible use terms.', 'error');
+    return;
+  }
 
     setButtonLoading(btn, true);
 
@@ -852,7 +863,8 @@
         fullName,
         email,
         password,
-        'Student'
+        'Student',
+        true
       );
 
       registeredEmail = email;

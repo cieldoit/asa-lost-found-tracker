@@ -34,7 +34,7 @@
     }
     const itemID = new URLSearchParams(window.location.search).get('itemID');
     if (itemID) sessionStorage.setItem('asa_chat_item_id', itemID);
-    const home = isAdmin() ? '/admin' : ({ student: '/student', staff: '/staff', visitor: '/visitor' }[role()] || '/');
+    const home = isAdmin() ? '/admin' : ({ student: '/student', staff: '/staff' }[role()] || '/');
     window.location.replace(`${home}#chat`);
     return true;
   }
@@ -57,18 +57,18 @@
 
   function attachUserNavigation() {
     if (isAdmin()) return;
-    const header = document.querySelector('student-header, staff-header, visitor-header');
+    const header = document.querySelector('student-header, staff-header');
     if (!header) return;
     const icon = '<svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M21 11.5a8.4 8.4 0 0 1-.9 3.8 8.5 8.5 0 0 1-7.6 4.7 8.4 8.4 0 0 1-3.8-.9L3 21l1.9-5.7a8.4 8.4 0 0 1-.9-3.8A8.5 8.5 0 0 1 8.7 3.9a8.4 8.4 0 0 1 3.8-.9h.5a8.5 8.5 0 0 1 8 8z"/></svg>';
     const main = header.querySelector('.main-nav');
-    const post = main?.querySelector('#snav-post');
-    if (main && post && !main.querySelector('#snav-chat')) {
-      post.insertAdjacentHTML('afterend', `<button type="button" class="nav-item" id="snav-chat" onclick="showPage('chat')">${icon}Chat<span class="chat-nav-unread" id="userChatUnreadBadge" hidden></span></button>`);
+    const foundNav = main?.querySelector('#snav-found');
+    if (main && foundNav && !main.querySelector('#snav-chat')) {
+      foundNav.insertAdjacentHTML('afterend', `<button type="button" class="nav-item" id="snav-chat" onclick="showPage('chat')">${icon}Chat<span class="chat-nav-unread" id="userChatUnreadBadge" hidden></span></button>`);
     }
     const mobile = header.querySelector('#mobileNav');
-    const mobilePost = mobile?.querySelector('#smnav-post');
-    if (mobile && mobilePost && !mobile.querySelector('#smnav-chat')) {
-      mobilePost.insertAdjacentHTML('afterend', `<button type="button" class="mnav-item" id="smnav-chat" onclick="showPage('chat');closeMobileNav()">${icon}Chat<span class="chat-nav-unread" id="userMobileChatUnreadBadge" hidden></span></button>`);
+    const mobileFoundNav = mobile?.querySelector('#smnav-found');
+    if (mobile && mobileFoundNav && !mobile.querySelector('#smnav-chat')) {
+      mobileFoundNav.insertAdjacentHTML('afterend', `<button type="button" class="mnav-item" id="smnav-chat" onclick="showPage('chat');closeMobileNav()">${icon}Chat<span class="chat-nav-unread" id="userMobileChatUnreadBadge" hidden></span></button>`);
     }
     refreshUserUnread();
   }
@@ -178,7 +178,7 @@
       if (title) title.textContent = 'Ask an ASA administrator';
       if (description) description.textContent = 'Ask about a reported item, or send the admins a general message directly.';
       if (browse) {
-        browse.href = ({ student: '/student', staff: '/staff', visitor: '/visitor' }[role()] || '/');
+        browse.href = ({ student: '/student', staff: '/staff' }[role()] || '/');
         browse.hidden = false;
       }
       if (general) general.hidden = false;
