@@ -367,9 +367,6 @@ setTimeout(() => {
   document.getElementById('foundLoc').value = '';
   document.getElementById('foundPickup').value = '';
   updateFoundPickupPreview();
-  document.getElementById('foundReporterName').value = '';
-  document.getElementById('foundReporterRole').value = '';
-
 }, 1200);
 
   } catch (err) {
