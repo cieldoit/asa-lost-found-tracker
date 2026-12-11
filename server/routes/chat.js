@@ -102,12 +102,14 @@ router.get('/conversations', async (req, res) => {
     : "m.senderRole IN ('admin','administrator')";
   const unreadUserId = admin ? null : req.chatUser.userID;
   try {
-    const [rows] = await db.execute(`SELECT ch.conversationID, ch.itemID, ch.userID, ch.createdAt, ch.updatedAt,
+    const [rows] = await db.execute(`SELECT ch.conversationID, ch.itemID, ch.userID,
+      CAST(UNIX_TIMESTAMP(ch.createdAt) * 1000 AS UNSIGNED) AS createdAt,
+      CAST(UNIX_TIMESTAMP(ch.updatedAt) * 1000 AS UNSIGNED) AS updatedAt,
       COALESCE(i.title, 'General inquiry') AS itemTitle, i.itemType, i.itemStatus, i.itemPhotoData,
       c.categoryName,
       participant.userName AS participantName, participant.role AS participantRole,
       (SELECT m.messageText FROM ITEM_CHAT_MESSAGES m WHERE m.conversationID = ch.conversationID ORDER BY m.createdAt DESC, m.messageID DESC LIMIT 1) AS lastMessage,
-      (SELECT m.createdAt FROM ITEM_CHAT_MESSAGES m WHERE m.conversationID = ch.conversationID ORDER BY m.createdAt DESC, m.messageID DESC LIMIT 1) AS lastMessageAt,
+      (SELECT CAST(UNIX_TIMESTAMP(m.createdAt) * 1000 AS UNSIGNED) FROM ITEM_CHAT_MESSAGES m WHERE m.conversationID = ch.conversationID ORDER BY m.createdAt DESC, m.messageID DESC LIMIT 1) AS lastMessageAt,
       (SELECT COUNT(*) FROM ITEM_CHAT_MESSAGES m WHERE m.conversationID = ch.conversationID AND m.isRead = FALSE AND ${incomingSql}) AS unreadCount
       FROM ITEM_CHATS ch
       LEFT JOIN ITEMS i ON i.itemID = ch.itemID
@@ -193,7 +195,9 @@ router.get('/conversations/:id/messages', async (req, res) => {
     const admin = isAdmin(req.chatUser.role);
     const [readResult] = await db.execute(`UPDATE ITEM_CHAT_MESSAGES SET isRead = TRUE WHERE conversationID = ? AND isRead = FALSE AND ${admin ? "senderRole NOT IN ('admin','administrator')" : "senderRole IN ('admin','administrator')"}`, [conversation.conversationID]);
     const [messages] = await db.execute(`SELECT m.messageID, m.conversationID, m.senderID, m.senderRole,
-      m.messageText, m.isRead, m.createdAt, u.userName AS senderName
+      m.messageText, m.isRead,
+      CAST(UNIX_TIMESTAMP(m.createdAt) * 1000 AS UNSIGNED) AS createdAt,
+      u.userName AS senderName
       FROM ITEM_CHAT_MESSAGES m JOIN USERS u ON u.userID = m.senderID
       WHERE m.conversationID = ? ORDER BY m.createdAt ASC, m.messageID ASC`, [conversation.conversationID]);
     if (readResult.affectedRows > 0) {

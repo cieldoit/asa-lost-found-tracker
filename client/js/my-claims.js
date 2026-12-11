@@ -1,7 +1,6 @@
 (function (root) {
   'use strict';
   const pageId = 'page-claims';
-  const reviewUrl = root.ASA_JOTFORM_REVIEW_URL || '';
 
   function ensurePage() {
     let page = document.getElementById(pageId);
@@ -54,29 +53,6 @@
     return node;
   }
 
-  function renderReviewAction(card, claim) {
-    const area = document.createElement('div');
-    area.className = 'asa-claim-review';
-    if (reviewUrl) {
-      let valid = false;
-      try {
-        const url = new URL(reviewUrl);
-        valid = url.protocol === 'https:' && ['form.jotform.com', 'www.jotform.com'].includes(url.hostname);
-      } catch { /* Keep the temporary placeholder state for an invalid or missing URL. */ }
-      if (valid) {
-        const link = document.createElement('a');
-        link.href = reviewUrl;
-        link.target = '_blank';
-        link.rel = 'noopener noreferrer';
-        link.className = 'asa-claim-review-link';
-        link.textContent = 'Review your experience';
-        area.appendChild(link);
-      }
-    }
-    if (!area.childElementCount) addText(area, 'p', 'asa-claim-review-placeholder', 'Pickup confirmed. The Jotform review form link will be available soon.');
-    card.appendChild(area);
-  }
-
   async function loadClaims() {
     const page = ensurePage();
     const list = page.querySelector('.asa-claims-list');
@@ -123,8 +99,8 @@
           card.appendChild(confirm);
         } else if (claim.retrievedAt) {
           addText(card, 'p', 'asa-claim-confirmed', 'Pickup confirmed on ' + new Date(claim.retrievedAt).toLocaleDateString());
-          if (claim.claimStatus === 'approved') renderReviewAction(card, claim);
         }
+        if (claim.claimStatus === 'approved' && claim.retrievedAt) addText(card, 'p', 'asa-claim-review-placeholder', 'Please ask the administrator to show you the feedback QR code.');
         list.appendChild(card);
       });
     } catch (error) {
@@ -136,7 +112,7 @@
     if (document.getElementById('asaMyClaimsStyles')) return;
     const style = document.createElement('style');
     style.id = 'asaMyClaimsStyles';
-    style.textContent = '.asa-claims-page{max-width:1200px}.asa-claims-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 24px}.asa-claims-heading h1{margin:0;color:#111827;font-size:clamp(24px,3vw,34px)}.asa-claims-heading p{margin:7px 0 0;color:#64748b}.asa-claims-refresh,.asa-claim-confirm,.asa-claim-review-link{min-height:42px;padding:10px 16px;border:1px solid #1a5c2a;border-radius:9px;background:#1a5c2a;color:#fff;font:600 14px Poppins,Arial,sans-serif;text-decoration:none;cursor:pointer}.asa-claims-list{display:grid;gap:14px}.asa-claim-card{padding:22px;border:1px solid #e0e6eb;border-radius:16px;background:#fff;box-shadow:0 3px 12px #0f172a0c}.asa-claim-card-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.asa-claim-card h2{margin:0;font-size:19px;color:#111827}.asa-claim-status{padding:5px 10px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:12px;font-weight:700;text-transform:capitalize}.status-approved{background:#e8f5ed;color:#166534}.status-rejected{background:#fee2e2;color:#991b1b}.status-pending{background:#fff7dc;color:#875900}.asa-claim-type,.asa-claim-description,.asa-claim-detail,.asa-claim-confirmed,.asa-claim-review-placeholder{color:#64748b;line-height:1.6}.asa-claim-description{margin:10px 0}.asa-claim-type{font-size:12px;font-weight:700;letter-spacing:.04em}.asa-claim-confirm{margin-top:8px}.asa-claim-confirm:disabled{opacity:.65;cursor:wait}.asa-claim-review{margin-top:14px}.asa-claim-review-placeholder{margin:0;font-size:13px}.asa-claims-empty{padding:36px;border:1px dashed #cbd5e1;border-radius:14px;text-align:center;color:#64748b}.asa-claim-review-link{display:inline-flex;align-items:center}@media(max-width:600px){.asa-claims-heading{align-items:flex-start;flex-direction:column}.asa-claim-card{padding:17px}.asa-claim-card-heading{align-items:flex-start;flex-direction:column}}';
+    style.textContent = '.asa-claims-page{max-width:1200px}.asa-claims-heading{display:flex;align-items:center;justify-content:space-between;gap:18px;margin:0 0 24px}.asa-claims-heading h1{margin:0;color:#111827;font-size:clamp(24px,3vw,34px)}.asa-claims-heading p{margin:7px 0 0;color:#64748b}.asa-claims-refresh,.asa-claim-confirm,.asa-claim-review-link{min-height:42px;padding:10px 16px;border:1px solid #1a5c2a;border-radius:9px;background:#1a5c2a;color:#fff;font:600 14px Poppins,Arial,sans-serif;text-decoration:none;cursor:pointer}.asa-claims-list{display:grid;gap:14px}.asa-claim-card{padding:22px;border:1px solid #e0e6eb;border-radius:16px;background:#fff;box-shadow:0 3px 12px #0f172a0c}.asa-claim-card-heading{display:flex;align-items:center;justify-content:space-between;gap:14px}.asa-claim-card h2{margin:0;font-size:19px;color:#111827}.asa-claim-status{padding:5px 10px;border-radius:999px;background:#f1f5f9;color:#334155;font-size:12px;font-weight:700;text-transform:capitalize}.status-approved{background:#e8f5ed;color:#166534}.status-rejected{background:#fee2e2;color:#991b1b}.status-pending{background:#fff7dc;color:#875900}.asa-claim-type,.asa-claim-description,.asa-claim-detail,.asa-claim-confirmed,.asa-claim-review-placeholder{color:#64748b;line-height:1.6}.asa-claim-description{margin:10px 0}.asa-claim-type{font-size:12px;font-weight:700;letter-spacing:.04em}.asa-claim-confirm{margin-top:8px}.asa-claim-confirm:disabled{opacity:.65;cursor:wait}.asa-claim-review{margin-top:14px}.asa-claim-review-ready{display:flex;align-items:center;gap:18px;padding:16px;border:1px solid #dbe5dc;border-radius:14px;background:#f7faf7}.asa-claim-review-qr{display:block;width:150px;height:150px;object-fit:contain;flex:0 0 150px;border:1px solid #e2e8f0;border-radius:10px;background:#fff}.asa-claim-review-copy{display:grid;gap:8px}.asa-claim-review-title{margin:0;color:#153d25;font-size:17px}.asa-claim-review-help{margin:0;color:#64748b;line-height:1.5}.asa-claim-review-placeholder{margin:0;font-size:13px}.asa-claims-empty{padding:36px;border:1px dashed #cbd5e1;border-radius:14px;text-align:center;color:#64748b}.asa-claim-review-link{display:inline-flex;align-items:center;width:max-content}@media(max-width:600px){.asa-claims-heading{align-items:flex-start;flex-direction:column}.asa-claim-card{padding:17px}.asa-claim-card-heading{align-items:flex-start;flex-direction:column}.asa-claim-review-ready{align-items:flex-start;flex-direction:column}.asa-claim-review-qr{width:132px;height:132px;flex-basis:132px}}';
     document.head.appendChild(style);
   }
 

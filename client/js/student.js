@@ -912,8 +912,6 @@ async function submitLostItem() {
       itemPhotoData: await getLostItemPhotoData(),
       locationDetail});
 
-    showToast('success', 'Lost Item Submitted', `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`);
-
     // Reset form
     document.getElementById('lostTitle').value = '';
     document.getElementById('lostDesc').value = '';
@@ -922,9 +920,7 @@ async function submitLostItem() {
 
     if (locOther) document.getElementById('lostLocOther').value = '';
 
-    document.getElementById('successTitle').textContent = 'Lost Item Submitted!';
-    document.getElementById('successMsg').textContent = `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`;
-    document.getElementById('successPopup').classList.add('active');
+    showReportSuccess('lost', title, submittedReport.reportCode);
 
     if (typeof loadNotifications === 'function') loadNotifications();
 
@@ -987,8 +983,6 @@ async function submitFoundItem() {
       locationDetail
     });
 
-    showToast('success', 'Found Item Submitted', `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`);
-
     document.getElementById('finderName').value='';document.getElementById('finderContact').value='';
     // Reset form
     document.getElementById('foundTitle').value = '';
@@ -1004,9 +998,7 @@ async function submitFoundItem() {
       locOtherEl.style.display = 'none';
     }
 
-    document.getElementById('successTitle').textContent = 'Found Item Submitted!';
-    document.getElementById('successMsg').textContent = `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`;
-    document.getElementById('successPopup').classList.add('active');
+    showReportSuccess('found', title, submittedReport.reportCode);
 
     if (typeof loadNotifications === 'function') loadNotifications();
 
@@ -1018,6 +1010,13 @@ async function submitFoundItem() {
 /* ============================================================
    SUCCESS POPUP
 ============================================================ */
+function showReportSuccess(itemType, title, reportCode) {
+  const itemLabel = itemType === 'lost' ? 'Lost Item' : 'Found Item';
+  document.getElementById('successTitle').textContent = `${itemLabel} Submitted!`;
+  document.getElementById('successMsg').textContent = `"${title}" was submitted successfully. Report ID: ${reportCode}. It is pending admin review.`;
+  document.getElementById('successPopup').classList.add('active');
+}
+
 function closeSuccessPopup() {
   document.getElementById('successPopup').classList.remove('active');
   showPage('dashboard');
@@ -1725,7 +1724,7 @@ const refreshStudentRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(asyn
   if (type === 'locations-changed' && typeof loadFormDropdowns === 'function') tasks.push(loadFormDropdowns());
   if (['items-changed', 'claims-changed', 'admin-data-changed'].includes(type) && typeof loadItems === 'function') tasks.push(loadItems());
   if (currentPage === 'my-posts' && ['items-changed', 'claims-changed', 'admin-data-changed'].includes(type)) tasks.push(loadMyPosts());
-  if (currentPage === 'claims' && ['claims-changed', 'notifications-changed'].includes(type)) tasks.push(window.asaLoadMyClaimsPage?.());
+  if (currentPage === 'claims' && ['claims-changed', 'notifications-changed', 'items-changed'].includes(type)) tasks.push(window.asaLoadMyClaimsPage?.());
   if (['connected', 'notifications-changed', 'items-changed', 'claims-changed'].includes(type) && typeof loadNotifications === 'function') tasks.push(loadNotifications());
 
   await Promise.allSettled(tasks);

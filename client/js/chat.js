@@ -95,7 +95,10 @@
   function formatTime(value, dateOnly = false) {
     const date = value ? new Date(value) : null;
     if (!date || Number.isNaN(date.getTime())) return '';
-    return new Intl.DateTimeFormat(undefined, dateOnly ? { month: 'short', day: 'numeric', year: 'numeric' } : { hour: 'numeric', minute: '2-digit' }).format(date);
+    const options = dateOnly
+      ? { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }
+      : { hour: 'numeric', minute: '2-digit', hour12: true, timeZone: 'Asia/Manila' };
+    return new Intl.DateTimeFormat('en-PH', options).format(date);
   }
 
   function showStatus(message = '') {
@@ -254,7 +257,8 @@
       text.textContent = message.messageText;
       const time = document.createElement('time');
       time.className = 'chat-message-time';
-      time.dateTime = message.createdAt || '';
+      const messageDate = message.createdAt ? new Date(message.createdAt) : null;
+      time.dateTime = messageDate && !Number.isNaN(messageDate.getTime()) ? messageDate.toISOString() : '';
       time.textContent = formatTime(message.createdAt);
       bubble.append(author, text, time);
       panel.append(bubble);

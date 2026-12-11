@@ -149,6 +149,18 @@
 .item-card .reporter-info{display:none}
 #page-settings .settings-sidebar-panel{flex-shrink:0}
 
+.admin-feedback-qr-overlay{position:fixed;inset:0;z-index:10050;display:flex;align-items:center;justify-content:center;padding:20px;background:rgba(15,23,42,.64);backdrop-filter:blur(5px)}
+.admin-feedback-qr-overlay[hidden]{display:none}
+.admin-feedback-qr-dialog{position:relative;width:min(480px,100%);padding:30px 28px 26px;border:1px solid #e2e8f0;border-radius:20px;background:#fff;box-shadow:0 24px 70px rgba(15,23,42,.28);text-align:center}
+.admin-feedback-qr-close{position:absolute;top:12px;right:12px;width:38px;height:38px;border:0;border-radius:50%;background:#f1f5f9;color:#475569;font-size:25px;line-height:1;cursor:pointer}
+.admin-feedback-qr-dialog h2{margin:0 38px 8px;color:#111827;font-size:22px}
+.admin-feedback-qr-dialog p{margin:0 0 14px;color:#64748b;line-height:1.55}
+.admin-feedback-qr-report{display:inline-block;margin:0 0 14px;padding:5px 12px;border-radius:999px;background:#e8f5ed;color:#155e2d;font-weight:700}
+.admin-feedback-qr-image{display:block;width:220px;height:220px;max-width:100%;margin:0 auto 14px;padding:8px;border:1px solid #e2e8f0;border-radius:12px;background:#fff}
+.admin-feedback-qr-link{display:inline-flex;align-items:center;justify-content:center;min-height:44px;padding:10px 18px;border:1px solid #1a5c2a;border-radius:9px;background:#1a5c2a;color:#fff;font:600 14px Poppins,sans-serif;text-decoration:none}
+.admin-feedback-qr-fallback{color:#b42318!important;font-size:13px}
+@media(max-width:480px){.admin-feedback-qr-dialog{padding:28px 18px 22px}.admin-feedback-qr-image{width:190px;height:190px}}
+
 
 /* Match ASA logo sizing in dashboard navigation. */
 .home-header .main-logo { width: 140px; max-width: none; height: 60px; object-fit: cover; object-position: center 52%; flex: 0 0 auto; }

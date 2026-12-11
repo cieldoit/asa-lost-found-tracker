@@ -624,9 +624,7 @@ async function submitLostItem() {
     removePreview('lostImgArea','lostImgInput');
     syncPreviewTitle();
 
-    document.getElementById('successTitle').textContent = 'Lost Item Reported!';
-    document.getElementById('successMsg').textContent = `"${title}" has been submitted successfully. Report ID: ${submittedReport.reportCode}. It is pending admin review.`;
-    document.getElementById('successPopup').classList.add('active');
+    showReportSuccess('lost', title, submittedReport.reportCode);
 
     if (typeof loadItems === 'function') loadItems();
     if (typeof loadNotifications === 'function') loadNotifications();
@@ -698,9 +696,7 @@ async function submitFoundItem() {
     document.getElementById('foundPickup').value = '';
     updateFoundPickupPreview();
 
-    document.getElementById('successTitle').textContent = 'Found Item Submitted!';
-    document.getElementById('successMsg').textContent = `"${title}" has been listed. Report ID: ${submittedReport.reportCode}.`;
-    document.getElementById('successPopup').classList.add('active');
+    showReportSuccess('found', title, submittedReport.reportCode);
 
     if (typeof loadItems === 'function') loadItems();
     if (typeof loadNotifications === 'function') loadNotifications();
@@ -715,6 +711,13 @@ async function submitFoundItem() {
 /* ============================================================
    SUCCESS POPUP
 ============================================================ */
+function showReportSuccess(itemType, title, reportCode) {
+  const itemLabel = itemType === 'lost' ? 'Lost Item' : 'Found Item';
+  document.getElementById('successTitle').textContent = `${itemLabel} Submitted!`;
+  document.getElementById('successMsg').textContent = `"${title}" was submitted successfully. Report ID: ${reportCode}. It is pending admin review.`;
+  document.getElementById('successPopup').classList.add('active');
+}
+
 function closeSuccessPopup() {
   document.getElementById('successPopup').classList.remove('active');
   showPage('dashboard');
@@ -1706,7 +1709,7 @@ const refreshStaffRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(async 
   if (type === 'locations-changed' && typeof loadFormDropdowns === 'function') tasks.push(loadFormDropdowns());
   if (['items-changed', 'claims-changed', 'admin-data-changed'].includes(type) && typeof loadItems === 'function') tasks.push(loadItems());
   if (currentPage === 'my-posts' && ['items-changed', 'claims-changed', 'admin-data-changed'].includes(type)) tasks.push(loadMyPosts());
-  if (currentPage === 'claims' && ['claims-changed', 'notifications-changed'].includes(type)) tasks.push(window.asaLoadMyClaimsPage?.());
+  if (currentPage === 'claims' && ['claims-changed', 'notifications-changed', 'items-changed'].includes(type)) tasks.push(window.asaLoadMyClaimsPage?.());
   if (['connected', 'notifications-changed', 'items-changed', 'claims-changed'].includes(type) && typeof loadNotifications === 'function') tasks.push(loadNotifications());
 
   await Promise.allSettled(tasks);

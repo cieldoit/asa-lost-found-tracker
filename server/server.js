@@ -1552,13 +1552,25 @@ app.get('/api/claims/my', authenticateToken, async (req, res) => {
         i.itemID,
         i.title AS itemTitle,
         i.itemType,
+        i.itemStatus,
+        i.createdAt AS itemCreatedAt,
         i.description
       FROM CLAIMS c
       JOIN ITEMS i ON c.itemID = i.itemID
       WHERE c.userID = ?
       ORDER BY c.createdAt DESC
     `, [userID]);
-    res.json(rows);
+    res.json(rows.map(row => {
+      const { itemCreatedAt, ...claim } = row;
+      return {
+        ...claim,
+        reportCode: reportCode({
+          itemID: row.itemID,
+          itemType: row.itemType,
+          createdAt: itemCreatedAt
+        })
+      };
+    }));
   } catch (err) {
     res.status(err.status || 500).json({ error: err.message });
   }

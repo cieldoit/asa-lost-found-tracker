@@ -273,26 +273,15 @@ async function submitLostItem() {
     const data = await res.json();
 
     if (!res.ok) throw new Error(data.error || "Failed to post lost item");
-   showToast(
-  "success",
-  "Lost Item",
-  `"${title}" has been posted successfully. Report ID: ${data.reportCode}.`
-);
+    document.getElementById('lostTitle').value = '';
+    document.getElementById('lostDesc').value = '';
+    document.getElementById('lostCat').value = '';
+    document.getElementById('lostLoc').value = '';
+    document.getElementById('lostReporterName').value = '';
+    document.getElementById('lostReporterRole').value = '';
+    showReportSuccess('lost', title, data.reportCode);
 
-await loadAdminStats();
-await loadAdminItems();
-await loadAdminNotifications();
-
-setTimeout(() => {
-  showPage('dashboard');
-
-  document.getElementById('lostTitle').value = '';
-  document.getElementById('lostDesc').value = '';
-  document.getElementById('lostCat').value = '';
-  document.getElementById('lostLoc').value = '';
-  document.getElementById('lostReporterName').value = '';
-  document.getElementById('lostReporterRole').value = '';
-}, 1200);
+    await Promise.allSettled([loadAdminStats(), loadAdminItems(), loadAdminNotifications()]);
 
   } catch (err) {
     console.error("POST LOST ERROR:", err);
@@ -346,28 +335,15 @@ async function submitFoundItem() {
 
     document.getElementById("foundFinderName").value="";
     document.getElementById("foundFinderContact").value="";
-    showToast(
-  "success",
-  "Found Item",
-  `"${title}" has been posted successfully. Report ID: ${data.reportCode}.`
-);
+    document.getElementById('foundTitle').value = '';
+    document.getElementById('foundDesc').value = '';
+    document.getElementById('foundCat').value = '';
+    document.getElementById('foundLoc').value = '';
+    document.getElementById('foundPickup').value = '';
+    updateFoundPickupPreview();
+    showReportSuccess('found', title, data.reportCode);
 
-await loadAdminStats();
-await loadAdminItems();
-await loadAdminNotifications();
-
-// redirect back to dashboard
-setTimeout(() => {
-  showPage('dashboard');
-
-  // optional: clear form
-  document.getElementById('foundTitle').value = '';
-  document.getElementById('foundDesc').value = '';
-  document.getElementById('foundCat').value = '';
-  document.getElementById('foundLoc').value = '';
-  document.getElementById('foundPickup').value = '';
-  updateFoundPickupPreview();
-}, 1200);
+    await Promise.allSettled([loadAdminStats(), loadAdminItems(), loadAdminNotifications()]);
 
   } catch (err) {
     console.error("POST FOUND ERROR:", err);
@@ -392,13 +368,18 @@ async function resolveItem(btn) {
         b.textContent = 'RESOLVED'; b.classList.remove('badge-pending'); b.classList.add('badge-claimed');
       }
     });
+    card.dataset.itemStatus = 'claimed';
+    card.dataset.status = 'claimed';
     btn.textContent = 'Resolved'; btn.style.opacity = '0.5';
     const statResolved = document.getElementById('statResolved');
     if (statResolved) statResolved.textContent = parseInt(statResolved.textContent || 0) + 1;
     showToast('success', 'Resolved', `"${title}" marked as resolved.`);
+    showAdminFeedbackQr({ itemID: card.dataset.itemId, itemType: card.dataset.type, title, itemStatus: 'claimed', reportCode: card.dataset.reportCode });
     if (typeof loadAdminNotifications === 'function') await loadAdminNotifications();
+    return true;
   } catch (err) {
     showToast('error', 'Error', 'Could not resolve item.'); btn.disabled = false; btn.textContent = 'Resolve';
+    return false;
   }
 }
 
@@ -700,6 +681,9 @@ function openItemModal(card) {
 
   document.getElementById('modalTypeBadge').textContent = type.toUpperCase();
   document.getElementById('modalTypeBadge').className = `badge badge-${type}`;
+  const status = card.dataset.itemStatus || card.dataset.status || 'pending';
+  document.getElementById('modalStatusBadge').textContent = String(status).toUpperCase();
+  document.getElementById('modalStatusBadge').className = `badge badge-${status === 'claimed' || status === 'resolved' ? 'claimed' : status}`;
   showReportHeader(card.dataset);
   document.getElementById('modalTitle').textContent = title;
   document.getElementById('modalCat').innerHTML = `<span class="category-tag">${cat}</span>`;
@@ -723,10 +707,65 @@ function openItemModal(card) {
   document.getElementById('itemModal').classList.add('active');
 }
 function closeItemModal() { document.getElementById('itemModal').classList.remove('active'); currentModalCard = null; currentAdminModalItem = null; }
+
+function showAdminFeedbackQr(item) {
+  const modal = document.getElementById('adminFeedbackQrModal');
+  const body = document.getElementById('adminFeedbackQrBody');
+  if (!modal || !body) return;
+  body.replaceChildren();
+  let code = item.reportCode;
+  if (!code && item.itemID && typeof reportCode === 'function') code = reportCode(item);
+
+  let formUrl = window.ASA_JOTFORM_REVIEW_URL || 'https://form.jotform.com/263439118624056';
+  try {
+    const url = new URL(formUrl);
+    if (url.protocol !== 'https:' || !['form.jotform.com', 'www.jotform.com'].includes(url.hostname)) throw new Error('Invalid feedback form URL');
+    if (code) url.searchParams.set('q2_textbox0', String(code));
+    formUrl = url.toString();
+  } catch { formUrl = 'https://form.jotform.com/263439118624056'; }
+
+  const heading = document.createElement('h2');
+  heading.id = 'adminFeedbackQrTitle';
+  heading.textContent = 'Claimant feedback';
+  const instruction = document.createElement('p');
+  instruction.textContent = 'Show this QR code to the claimant and invite them to submit the feedback form.';
+  const report = document.createElement('p');
+  report.className = 'admin-feedback-qr-report';
+  report.textContent = code ? `Report ID: ${code}` : 'Report ID unavailable';
+
+  const image = document.createElement('img');
+  image.className = 'admin-feedback-qr-image';
+  image.alt = code ? `Jotform feedback QR code for Report ID ${code}` : 'Jotform feedback QR code';
+  image.loading = 'eager';
+  image.onerror = () => {
+    image.hidden = true;
+    const fallback = document.createElement('p');
+    fallback.className = 'admin-feedback-qr-fallback';
+    fallback.textContent = 'The QR image could not load. Use the feedback form link instead.';
+    body.insertBefore(fallback, link);
+  };
+  const link = document.createElement('a');
+  link.href = formUrl;
+  link.target = '_blank';
+  link.rel = 'noopener noreferrer';
+  link.className = 'admin-feedback-qr-link';
+  link.textContent = 'Open feedback form';
+  body.append(heading, instruction, report, image, link);
+  image.src = 'https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=' + encodeURIComponent(formUrl);
+
+  modal.hidden = false;
+  document.getElementById('adminFeedbackQrClose')?.focus();
+}
+
+function closeAdminFeedbackQr() {
+  const modal = document.getElementById('adminFeedbackQrModal');
+  if (modal) modal.hidden = true;
+}
+
 async function resolveFromModal() {
   if (currentModalCard) {
     const btn = currentModalCard.querySelector('.btn-card-resolve');
-    if (btn) resolveItem(btn);
+    if (!btn || !(await resolveItem(btn))) return;
     document.getElementById('modalStatusBadge').textContent = 'RESOLVED';
     document.getElementById('modalStatusBadge').classList.remove('badge-pending');
     document.getElementById('modalStatusBadge').classList.add('badge-claimed');
@@ -749,6 +788,7 @@ async function resolveFromModal() {
     document.getElementById('modalStatusBadge').textContent = 'RESOLVED';
     document.getElementById('modalStatusBadge').classList.remove('badge-pending');
     document.getElementById('modalStatusBadge').classList.add('badge-claimed');
+    showAdminFeedbackQr(currentAdminModalItem);
     showToast('success', 'Resolved', `"${currentAdminModalItem.title || 'Item'}" marked as resolved.`);
     await loadAdminStats();
     await loadAdminItems();
@@ -946,6 +986,12 @@ function hydrateAdminStatsFromCache() {
   }
 }
 
+function showReportSuccess(itemType, title, reportCode) {
+  const itemLabel = itemType === 'lost' ? 'Lost Item' : 'Found Item';
+  document.getElementById('successTitle').textContent = `${itemLabel} Submitted!`;
+  document.getElementById('successMsg').textContent = `"${title}" was submitted successfully. Report ID: ${reportCode}. It is pending admin review.`;
+  document.getElementById('successPopup').classList.add('active');
+}
 function closeSuccessPopup() { document.getElementById('successPopup').classList.remove('active'); showPage('dashboard'); }
 let currentPage='dashboard';
 function showPage(page) {
@@ -1665,6 +1711,7 @@ function buildAdminItemCard(item) {
   const card = document.createElement("div");
   card.className = "item-card";
   card.dataset.itemId = item.itemID;
+  card.dataset.itemStatus = item.itemStatus || 'pending';
   card.dataset.reportCode = reportCode(item);
   card.dataset.title  = item.title;
   card.dataset.cat    = categoryName;
@@ -1826,6 +1873,14 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   document.getElementById('itemModal')?.addEventListener('click', e => {
     if(e.target === e.currentTarget) closeItemModal();
+  });
+
+  document.getElementById('adminFeedbackQrClose')?.addEventListener('click', closeAdminFeedbackQr);
+  document.getElementById('adminFeedbackQrModal')?.addEventListener('click', e => {
+    if (e.target === e.currentTarget) closeAdminFeedbackQr();
+  });
+  document.addEventListener('keydown', e => {
+    if (e.key === 'Escape') closeAdminFeedbackQr();
   });
 
   document.getElementById('deletePopup')?.addEventListener('click', e => {
