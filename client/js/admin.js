@@ -3,7 +3,6 @@
 // ==============================================================
 const DEFAULT_LOCATIONS = ["Guard House","Overpass","CSU Milk Processing Facility","CED Building","CHED Caraga Regional Office","Gasoline Station","Food Tech. Building","Food Innovation Center","Agro-Workshop/ CAA TESDA","Tissue Culture Laboratory","CAA Building","Green House","H.E.R.O Learning Commons","S & T Building","Hostel Building (e.i Clinic Office)","Executive House","Diagnostic Laboratory","Farm Mechanization Center","New Administration Building","Old Administration Building","Oval","ORGMS Office/ Bookstore","Annex 3/ Senior High School","University Gymnasium & Cultural Center","Physical Fitness Office","Old CAS Building","Kinaadman Building","CEIT Annex Building","Hiraya Building","Hinang Building","Chapel","Eco-Lodge","Old Farm Mechanization Center","Old Gents' Dormitory","Pig Pens","Native Chicken House","OATC","Vermi House/ Nursery/ Poultry","Botanical Garden","COFES Annex","Annex 2 Building","DOST Building","COFES Building","COFES Classroom/ Hostel","New Gents' Dormitory","Micoriza Office","Wood Workshop/ Tech Voc Building","Rooting Recovery Facility","New Ladies' Dormitory"];
 const DEFAULT_CATEGORIES = ["Electronics","Clothing","Accessories","Documents","Books","Keys","Others"];
-const PICKUP_LOCATIONS = ["Guard House - Main Gate","Guard House - Green Gate"];
 const ADMIN_API_BASE = window.API_BASE || window.ASA_API_BASE || `${window.location.origin}/api`;
 const token = window.Auth?.getToken?.() || localStorage.getItem("asa_token") || localStorage.getItem("token");
 const role = window.Auth?.getRole?.() || localStorage.getItem("asa_role") || localStorage.getItem("role");
@@ -18,7 +17,7 @@ let adminSessionReady = false;
 
 let categories = [...DEFAULT_CATEGORIES];
 let locations  = [...DEFAULT_LOCATIONS];
-let pickupLocations = [...PICKUP_LOCATIONS];
+let pickupLocations = [];
 let categoryIdByName = Object.fromEntries(DEFAULT_CATEGORIES.map((name, index) => [name, index + 1]));
 let locationIdByName = {};
 let buildingPhotos = {};
@@ -43,21 +42,22 @@ function showErr(id, msg) { const el = document.getElementById(id); if(el) { el.
 function clearErr(id) { const el = document.getElementById(id); if(el) el.style.display = 'none'; }
 function setFieldError(inputId, errId, msg) { document.getElementById(inputId)?.classList.add('error'); showErr(errId, msg); }
 function clearFieldError(inputId, errId) { document.getElementById(inputId)?.classList.remove('error'); clearErr(errId); }
-function populateSelect(selectId, items) { const sel = document.getElementById(selectId); if(!sel) return; const cur = sel.value; sel.innerHTML = `<option value="">Select…</option>` + items.map(i => `<option value="${i}">${i}</option>`).join(''); if(cur && items.includes(cur)) sel.value = cur; }
-function populateAllSelects() { ['lostCat','foundCat'].forEach(id => populateSelect(id, categories)); ['lostCatFilter','foundCatFilter'].forEach(id => { const sel = document.getElementById(id); if(sel) sel.innerHTML = '<option value="">All Categories</option>' + categories.map(c => `<option value="${c}">${c}</option>`).join(''); }); ['lostLoc','foundLoc'].forEach(id => { const sel = document.getElementById(id); if(sel) sel.innerHTML = '<option value="">Select Location</option>' + locations.map(l => `<option value="${l}">${l}</option>`).join(''); }); const pickup = document.getElementById('foundPickup'); if (pickup) { const cur = pickup.value; pickup.innerHTML = '<option value="">Where is the item kept now<i class="fa-solid fa-check" aria-hidden="true"></i></option>' + pickupLocations.map(l => `<option value="${l}">${l}</option>`).join(''); if (cur && pickupLocations.includes(cur)) pickup.value = cur; } updateFoundPickupPreview(); }
+function escapeAdminHtml(value) { return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
+function populateSelect(selectId, items) { const sel = document.getElementById(selectId); if(!sel) return; const cur = sel.value; sel.innerHTML = `<option value="">Select…</option>` + items.map(i => `<option value="${escapeAdminHtml(i)}">${escapeAdminHtml(i)}</option>`).join(''); if(cur && items.includes(cur)) sel.value = cur; }
+function populateAllSelects() { ['lostCat','foundCat'].forEach(id => populateSelect(id, categories)); ['lostCatFilter','foundCatFilter'].forEach(id => { const sel = document.getElementById(id); if(sel) sel.innerHTML = '<option value="">All Categories</option>' + categories.map(c => `<option value="${escapeAdminHtml(c)}">${escapeAdminHtml(c)}</option>`).join(''); }); ['lostLoc','foundLoc'].forEach(id => { const sel = document.getElementById(id); if(sel) sel.innerHTML = '<option value="">Select Location</option>' + locations.map(l => `<option value="${escapeAdminHtml(l)}">${escapeAdminHtml(l)}</option>`).join(''); }); const pickup = document.getElementById('foundPickup'); if (pickup) { const cur = pickup.value; pickup.innerHTML = '<option value="">Where is the item kept now<i class="fa-solid fa-check" aria-hidden="true"></i></option>' + pickupLocations.map(l => `<option value="${escapeAdminHtml(l)}">${escapeAdminHtml(l)}</option>`).join(''); if (cur && pickupLocations.includes(cur)) pickup.value = cur; } updateFoundPickupPreview(); }
 async function loadAdminMeta() {
   try {
     const [dbCategories, dbLocations, dbPickupLocations] = await Promise.all([MetaAPI.getCategories(), MetaAPI.getLocations(), MetaAPI.getPickupLocations()]);
-    if (Array.isArray(dbCategories) && dbCategories.length) {
+    if (Array.isArray(dbCategories)) {
       categories = dbCategories.map(c => c.categoryName);
       categoryIdByName = Object.fromEntries(dbCategories.map(c => [c.categoryName, c.categoryID]));
     }
-    if (Array.isArray(dbLocations) && dbLocations.length) {
+    if (Array.isArray(dbLocations)) {
       locations = dbLocations.map(l => l.storageName || l.building).filter(Boolean);
-      pickupLocations = dbPickupLocations.map(l => l.storageName || l.building).filter(Boolean);
       locationIdByName = Object.fromEntries(dbLocations.map(l => [l.storageName || l.building, l.locationID]).filter(([name]) => !!name));
       buildingPhotos = Object.fromEntries(dbLocations.map(l => [l.storageName || l.building, l.photoData]).filter(([name, photo]) => !!name && !!photo));
     }
+    if (Array.isArray(dbPickupLocations)) pickupLocations = dbPickupLocations.map(l => l.storageName || l.building).filter(Boolean);
     populateAllSelects();
   } catch (err) {
     console.warn('Could not load admin metadata:', err.message);
@@ -70,7 +70,7 @@ function buildTagEditor(editorId, dataArr, onUpdate) {
   dataArr.forEach((item,i) => {
     const chip = document.createElement('span');
     chip.className = 'tag-chip';
-    chip.innerHTML = `${item} <button class="tag-chip-remove" data-index="${i}" title="Remove">×</button>`;
+    chip.innerHTML = `${escapeAdminHtml(item)} <button class="tag-chip-remove" data-index="${i}" title="Remove">×</button>`;
     chip.querySelector('button').addEventListener('click', () => {
       confirmRemoveTag(dataArr, i, editorId, onUpdate);
     });
@@ -84,6 +84,11 @@ function buildTagEditor(editorId, dataArr, onUpdate) {
       e.preventDefault();
       const val = input.value.trim();
       if (val && !dataArr.includes(val)) {
+        if (editorId === 'locTagsEditor') {
+          input.value = '';
+          saveAdminLocation(val);
+          return;
+        }
         dataArr.push(val);
         buildTagEditor(editorId, dataArr, onUpdate);
         onUpdate();
@@ -98,17 +103,58 @@ function buildTagEditor(editorId, dataArr, onUpdate) {
   });
   editor.appendChild(input);
 }
+async function saveAdminLocation(storageName) {
+  try {
+    const res = await fetch(`${ADMIN_API_BASE}/locations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ storageName })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not save the location.');
+    await loadAdminMeta();
+    buildTagEditor('locTagsEditor', locations, populateAllSelects);
+    buildBuildingGrid();
+    showToast('success', 'Location Saved', `"${storageName}" is now available across the system.`);
+  } catch (err) {
+    showToast('error', 'Location Not Saved', err.message);
+  }
+}
 function confirmRemoveTag(arr, index, editorId, onUpdate) {
   pendingTagDelete = { arr, index, editorId, onUpdate };
   const itemName = arr[index];
-  document.getElementById('tagDeleteMsg').textContent = `Are you sure you want to remove "${itemName}"? This cannot be undone.`;
+  document.getElementById('tagDeleteMsg').textContent = editorId === 'locTagsEditor'
+    ? `Remove "${itemName}" from new location choices? Existing item records will keep their saved location.`
+    : `Are you sure you want to remove "${itemName}"? This cannot be undone.`;
   document.getElementById('tagDeletePopup').classList.add('active');
 }
 function closeTagDeletePopup() { document.getElementById('tagDeletePopup').classList.remove('active'); pendingTagDelete = null; }
-function executeTagDelete() {
+async function executeTagDelete() {
   if (pendingTagDelete) {
     const { arr, index, editorId, onUpdate } = pendingTagDelete;
     const removed = arr.splice(index, 1)[0];
+    if (editorId === 'locTagsEditor') {
+      const locationID = locationIdByName[removed];
+      try {
+        if (!locationID) throw new Error('Could not find this location in the shared list. Refresh and try again.');
+        const res = await fetch(`${ADMIN_API_BASE}/locations/${encodeURIComponent(locationID)}`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${token}` }
+        });
+        const data = await res.json().catch(() => ({}));
+        if (!res.ok) throw new Error(data.error || 'Could not remove the location.');
+        await loadAdminMeta();
+        buildTagEditor('locTagsEditor', locations, populateAllSelects);
+        buildBuildingGrid();
+        showToast('info', 'Location Removed', `"${removed}" was removed from new location choices across the system.`);
+      } catch (err) {
+        await loadAdminMeta();
+        buildTagEditor('locTagsEditor', locations, populateAllSelects);
+        showToast('error', 'Location Not Removed', err.message);
+      }
+      closeTagDeletePopup();
+      return;
+    }
     buildTagEditor(editorId, arr, onUpdate);
     onUpdate();
     showToast('info', 'Removed', `"${removed}" removed successfully.`);
@@ -1467,8 +1513,7 @@ function ensureClaimDecisionModal() {
       <div id="claimApproveFields">
         <label class="form-label">Storage / Pick-Up Location</label>
         <select class="form-input" id="claimPickupLocation">
-          <option value="Guard House - Main Gate">Guard House - Main Gate</option>
-          <option value="Guard House - Green Gate">Guard House - Green Gate</option>
+          <option value="">Select a pick-up location</option>
         </select>
         <label class="form-label" style="margin-top:12px">Available Schedule</label>
         <input class="form-input" id="claimPickupSchedule" placeholder="Example: May 18, 2026, 9:00 AM - 4:00 PM">
@@ -1497,9 +1542,11 @@ function openClaimDecisionModal(claimID, action, itemTitle = 'this item', pickup
     ? `Tell the claimant when to verify ownership and pick up "${itemTitle}".`
     : `Tell the claimant why the request for "${itemTitle}" was rejected.`;
   document.getElementById('claimApproveFields').style.display = action === 'approve' ? 'block' : 'none';
-  document.getElementById('claimPickupLocation').value = ['Guard House - Main Gate', 'Guard House - Green Gate'].includes(pickupLocation)
-    ? pickupLocation
-    : 'Guard House - Main Gate';
+  const locationSelect = document.getElementById('claimPickupLocation');
+  locationSelect.innerHTML = '<option value="">Select a pick-up location</option>' + pickupLocations.map(name =>
+    `<option value="${escapeAdminHtml(name)}">${escapeAdminHtml(name)}</option>`
+  ).join('');
+  locationSelect.value = pickupLocations.includes(pickupLocation) ? pickupLocation : (pickupLocations[0] || '');
   document.getElementById('claimPickupSchedule').value = '';
   document.getElementById('claimAdminNote').value = '';
   modal.classList.add('active');
@@ -1520,6 +1567,10 @@ async function submitClaimDecision() {
 
   if (action === 'approve' && !payload.pickupSchedule) {
     showToast('error', 'Missing Details', 'Available schedule is required.');
+    return;
+  }
+  if (action === 'approve' && !payload.pickupLocation) {
+    showToast('error', 'Missing Details', 'Choose a current pick-up location.');
     return;
   }
 
@@ -1678,6 +1729,11 @@ const refreshAdminRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(async 
   if (type === 'connected' || type === 'heartbeat') return;
 
   const tasks = [];
+  if (type === 'locations-changed') tasks.push((async () => {
+    await loadAdminMeta();
+    buildTagEditor('locTagsEditor', locations, populateAllSelects);
+    buildBuildingGrid();
+  })());
   if (['notifications-changed', 'claims-changed', 'admin-data-changed', 'items-changed'].includes(type)) {
     if (typeof loadAdminNotifications === 'function') tasks.push(loadAdminNotifications());
     if (typeof loadAdminStats === 'function') tasks.push(loadAdminStats());

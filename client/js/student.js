@@ -640,6 +640,20 @@ function renderRecentItems(items) {
 /* ============================================================
    LOAD CATEGORY & LOCATION DROPDOWNS FROM API
 ============================================================ */
+function escapeLocationHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
+}
+
+function populateReportLocationSelect(select, locations) {
+  if (!select) return;
+  const current = select.value;
+  const names = [...new Set((locations || []).map(location => location.storageName || location.building).filter(Boolean))];
+  select.innerHTML = '<option value="">Select Location</option>' +
+    names.map(name => `<option value="${escapeLocationHtml(name)}">${escapeLocationHtml(name)}</option>`).join('') +
+    '<option value="Others">Others (please specify)</option>';
+  if ([...names, 'Others'].includes(current)) select.value = current;
+}
+
 async function loadFormDropdowns() {
   try {
     const apiBase = window.API_BASE || window.ASA_API_BASE || `${window.location.origin}/api`;
@@ -647,8 +661,8 @@ async function loadFormDropdowns() {
     const locationsRes = await fetch(`${apiBase}/locations`);
     const pickupLocationsRes = await fetch(`${apiBase}/pickup-locations`);
 
-    const categories = await categoriesRes.json();
-    const locations = await locationsRes.json();
+    const categories = categoriesRes.ok ? await categoriesRes.json() : [];
+    const locations = locationsRes.ok ? await locationsRes.json() : [];
     const approvedPickupOptions = pickupLocationsRes.ok ? await pickupLocationsRes.json() : [];
 
     console.log("Loaded categories:", categories);
@@ -656,6 +670,8 @@ async function loadFormDropdowns() {
 
     const lostCat = document.getElementById("lostCat");
     const foundCat = document.getElementById("foundCat");
+    const currentLostCat = lostCat?.value || '';
+    const currentFoundCat = foundCat?.value || '';
 
     const categoryOptions = categories.map(c => {
       return `<option value="${c.categoryID}">${c.categoryName}</option>`;
@@ -663,14 +679,18 @@ async function loadFormDropdowns() {
 
     if (lostCat) {
       lostCat.innerHTML = `<option value="">Select Category</option>` + categoryOptions;
+      if (categories.some(category => String(category.categoryID) === currentLostCat)) lostCat.value = currentLostCat;
     }
 
     if (foundCat) {
       foundCat.innerHTML = `<option value="">Select Category</option>` + categoryOptions;
+      if (categories.some(category => String(category.categoryID) === currentFoundCat)) foundCat.value = currentFoundCat;
     }
 
     const lostFilter = document.getElementById("lostCatFilter");
     const foundFilter = document.getElementById("foundCatFilter");
+    const currentLostFilter = lostFilter?.value || '';
+    const currentFoundFilter = foundFilter?.value || '';
 
     const filterOptions = categories.map(c => {
       return `<option value="${c.categoryName.toLowerCase()}">${c.categoryName}</option>`;
@@ -678,23 +698,30 @@ async function loadFormDropdowns() {
 
     if (lostFilter) {
       lostFilter.innerHTML = `<option value="">All Categories</option>` + filterOptions;
+      if (categories.some(category => category.categoryName.toLowerCase() === currentLostFilter)) lostFilter.value = currentLostFilter;
     }
 
     if (foundFilter) {
       foundFilter.innerHTML = `<option value="">All Categories</option>` + filterOptions;
+      if (categories.some(category => category.categoryName.toLowerCase() === currentFoundFilter)) foundFilter.value = currentFoundFilter;
     }
+
+    ['lostLoc', 'foundLoc'].forEach(id => populateReportLocationSelect(document.getElementById(id), locations));
 
     const foundPickup = document.getElementById('foundPickup');
     if (foundPickup) {
+      const currentPickup = foundPickup.value;
       pickupLocations = approvedPickupOptions;
       pickupLocationByID = Object.fromEntries(approvedPickupOptions.map(l => [String(l.locationID), l]));
       foundPickup.innerHTML = `<option value="">Where is the item kept now<i class="fa-solid fa-check" aria-hidden="true"></i></option>` +
         approvedPickupOptions.map(l => {
-          const photo = l.photoData ? String(l.photoData).replace(/"/g, '&quot;') : '';
-          const building = l.building && l.building !== l.storageName ? " - " + l.building : "";
-          return `<option value="${l.locationID}" data-name="${l.storageName}" data-photo="${photo}">${l.storageName}${building}</option>`;
+          const photo = l.photoData ? escapeLocationHtml(l.photoData) : '';
+          const name = l.storageName || l.building || '';
+          const building = l.building && l.building !== name ? " - " + l.building : "";
+          return `<option value="${escapeLocationHtml(l.locationID)}" data-name="${escapeLocationHtml(name)}" data-photo="${photo}">${escapeLocationHtml(name + building)}</option>`;
         }).join('');
-      foundPickup.addEventListener('change', updateFoundPickupPreview);
+      if (approvedPickupOptions.some(location => String(location.locationID) === String(currentPickup))) foundPickup.value = currentPickup;
+      foundPickup.onchange = updateFoundPickupPreview;
       updateFoundPickupPreview();
     }
 
@@ -1695,6 +1722,7 @@ const refreshStudentRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(asyn
   if (type === 'connected' || type === 'heartbeat') return;
 
   const tasks = [];
+  if (type === 'locations-changed' && typeof loadFormDropdowns === 'function') tasks.push(loadFormDropdowns());
   if (['items-changed', 'claims-changed', 'admin-data-changed'].includes(type) && typeof loadItems === 'function') tasks.push(loadItems());
   if (currentPage === 'my-posts' && ['items-changed', 'claims-changed', 'admin-data-changed'].includes(type)) tasks.push(loadMyPosts());
   if (currentPage === 'claims' && ['claims-changed', 'notifications-changed'].includes(type)) tasks.push(window.asaLoadMyClaimsPage?.());

@@ -1,7 +1,6 @@
 /* ============================================================
    JAVASCRIPT – Admin header + Dashboard logic + Settings
 ============================================================ */
-const PICKUP_LOCATIONS = ["Guard House - Main Gate","Guard House - Green Gate"];
 const DASH_API_BASE = window.ASA_API_BASE || `${window.location.origin}/api`;
 const DASH_TOKEN = localStorage.getItem('asa_token') || localStorage.getItem('token');
 const DASH_ROLE = window.Auth?.getRole?.() || localStorage.getItem('asa_role') || localStorage.getItem('role');
@@ -15,6 +14,7 @@ if (!DASH_TOKEN || !DASH_IS_ADMIN) {
 const DASHBOARD_PAGE_SIZE = 10;
 const dashboardPageNumbers = new Map();
 let buildingPhotos = {};
+let pickupLocations = [];
 let dashboardProfilePhotoData = null;
 let dashboardItemsCache = [];
 let dashboardClaimsCache = [];
@@ -346,18 +346,56 @@ function switchSettingsTab(tab, btn) {
 function buildBuildingGrid() {
   const grid = document.getElementById('buildingGrid');
   if (!grid) return;
-  grid.innerHTML = PICKUP_LOCATIONS.map(loc =>
+  grid.innerHTML = pickupLocations.map(loc =>
     `<div class="building-card">
-      <div class="building-photo-wrap" onclick="triggerBuildingUpload('${loc}')">
+      <div class="building-photo-wrap" data-location="${escapeDashHtml(loc)}" role="button" tabindex="0" aria-label="Upload photo for ${escapeDashHtml(loc)}">
         ${buildingPhotos[loc] ? `<img src="${buildingPhotos[loc]}">` : '<span style="font-size:36px"><i class="fa-solid fa-building" aria-hidden="true"></i></span>'}
         <div class="building-overlay"><i class="fa-solid fa-camera"></i> ${buildingPhotos[loc] ? 'Change' : 'Add'}</div>
       </div>
       <div class="building-card-info">
-        <p>${loc}</p>
+        <p>${escapeDashHtml(loc)}</p>
         ${buildingPhotos[loc] ? '<span style="color:green"><i class="fa-solid fa-check" aria-hidden="true"></i> Photo set</span>' : '<span>No photo</span>'}
       </div>
     </div>`
   ).join('');
+  grid.querySelectorAll('.building-photo-wrap').forEach(wrap => {
+    wrap.addEventListener('click', () => triggerBuildingUpload(wrap.dataset.location));
+    wrap.addEventListener('keydown', event => {
+      if (event.key === 'Enter' || event.key === ' ') {
+        event.preventDefault();
+        triggerBuildingUpload(wrap.dataset.location);
+      }
+    });
+  });
+}
+
+function escapeDashHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
+}
+
+async function loadDashboardPickupLocations() {
+  try {
+    const rows = await dashFetch('/pickup-locations');
+    if (!Array.isArray(rows)) return;
+    pickupLocations = rows.map(location => location.storageName || location.building).filter(Boolean);
+    buildingPhotos = Object.fromEntries(rows
+      .map(location => [location.storageName || location.building, location.photoData])
+      .filter(([name, photo]) => !!name && !!photo));
+    buildBuildingGrid();
+    ['page-found', 'page-claimed'].forEach(pageID => {
+      const page = document.getElementById(pageID);
+      const locationSelect = page?.querySelectorAll('.filter-bar select')[1];
+      if (!locationSelect) return;
+      const current = locationSelect.value;
+      locationSelect.innerHTML = '<option value="">All Locations</option>' + pickupLocations.map(location =>
+        `<option value="${escapeDashHtml(location)}">${escapeDashHtml(location)}</option>`
+      ).join('');
+      if (pickupLocations.includes(current)) locationSelect.value = current;
+      applyDashboardFilters(pageID);
+    });
+  } catch (err) {
+    console.warn('Could not load pick-up locations:', err.message);
+  }
 }
 
 function triggerBuildingUpload(loc) {
@@ -682,13 +720,18 @@ document.addEventListener('DOMContentLoaded', () => {
   loadDashboardProfile();
   loadDashboardData();
   loadDashboardNotifications();
-  buildBuildingGrid();
+  loadDashboardPickupLocations();
 });
 
 
 const refreshDashboardRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(async event => {
   const type = event.detail?.type;
   if (type === 'connected' || type === 'heartbeat') return;
+  if (type === 'locations-changed') {
+    const selectedLocation = document.getElementById('dashClaimPickupLocation')?.value || '';
+    await loadDashboardPickupLocations();
+    populateDashPickupSelect(selectedLocation);
+  }
   if (typeof loadDashboardData === 'function') await loadDashboardData();
   if (typeof loadDashboardNotifications === 'function') await loadDashboardNotifications();
 }, 300);
@@ -869,6 +912,15 @@ function safeJsText(value) {
   return String(value || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
 }
 
+function populateDashPickupSelect(selectedLocation = '') {
+  const select = document.getElementById('dashClaimPickupLocation');
+  if (!select) return;
+  select.innerHTML = '<option value="">Select a pick-up location</option>' + pickupLocations.map(location =>
+    `<option value="${escapeDashHtml(location)}">${escapeDashHtml(location)}</option>`
+  ).join('');
+  select.value = pickupLocations.includes(selectedLocation) ? selectedLocation : (pickupLocations[0] || '');
+}
+
 function ensureDashClaimDecisionModal() {
   let modal = document.getElementById('dashClaimDecisionModal');
   if (modal) return modal;
@@ -885,8 +937,7 @@ function ensureDashClaimDecisionModal() {
       <div id="dashClaimApproveFields">
         <label class="form-label">Storage / Pick-Up Location</label>
         <select class="form-input" id="dashClaimPickupLocation">
-          <option value="Guard House - Main Gate">Guard House - Main Gate</option>
-          <option value="Guard House - Green Gate">Guard House - Green Gate</option>
+          <option value="">Select a pick-up location</option>
         </select>
         <label class="form-label" style="margin-top:12px">Available Schedule</label>
         <input class="form-input" id="dashClaimPickupSchedule" placeholder="Example: May 18, 2026, 9:00 AM - 4:00 PM">
@@ -915,9 +966,8 @@ function openDashClaimDecisionModal(claimID, action, itemTitle = 'this item', pi
     ? `Tell the claimant when to verify ownership and pick up "${itemTitle}".`
     : `Tell the claimant why the request for "${itemTitle}" was rejected.`;
   document.getElementById('dashClaimApproveFields').style.display = action === 'approve' ? 'block' : 'none';
-  document.getElementById('dashClaimPickupLocation').value = ['Guard House - Main Gate', 'Guard House - Green Gate'].includes(pickupLocation)
-    ? pickupLocation
-    : 'Guard House - Main Gate';
+  populateDashPickupSelect(pickupLocation);
+  if (!pickupLocations.length) loadDashboardPickupLocations().then(() => populateDashPickupSelect(pickupLocation));
   document.getElementById('dashClaimPickupSchedule').value = '';
   document.getElementById('dashClaimAdminNote').value = '';
   modal.classList.add('active');
@@ -938,6 +988,10 @@ async function submitDashClaimDecision() {
 
   if (action === 'approve' && !payload.pickupSchedule) {
     showToast('error', 'Missing Details', 'Available schedule is required.');
+    return;
+  }
+  if (action === 'approve' && !payload.pickupLocation) {
+    showToast('error', 'Missing Details', 'Choose a current pick-up location.');
     return;
   }
 

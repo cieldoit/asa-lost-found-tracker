@@ -217,6 +217,17 @@ async function ensureStoragePhotoColumn() {
   }
 }
 
+async function ensureStorageActiveColumn() {
+  try {
+    await db.execute(`
+      ALTER TABLE STORAGE_LOCATIONS
+      ADD COLUMN isActive TINYINT(1) NOT NULL DEFAULT 1
+    `);
+  } catch (err) {
+    if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+  }
+}
+
 async function ensureItemPhotoColumn() {
   try {
     await db.execute(`
@@ -335,6 +346,7 @@ async function ensureDatabaseColumns() {
   try { await db.execute('ALTER TABLE USERS ADD COLUMN authVersion INT NOT NULL DEFAULT 0'); }
   catch (err) { if (err.code !== 'ER_DUP_FIELDNAME') throw err; }
   await ensureStoragePhotoColumn();
+  await ensureStorageActiveColumn();
   await ensureItemPhotoColumn();
   await ensureItemEditedAtColumn();
   await ensureUserProfilePhotoColumn();
@@ -539,11 +551,8 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
   if(!['lost','found'].includes(itemType)) return res.status(400).json({error:'Invalid item type.'});
   if(itemType==='found' && (!finderName || finderName.length>100 || !finderContact || finderContact.length>160)) return res.status(400).json({error:'Enter the finder name (up to 100 characters) and phone or email (up to 160 characters).'});
   if (itemType === 'found') {
-    const [[pickup]] = await db.execute('SELECT storageName, building FROM STORAGE_LOCATIONS WHERE locationID = ? LIMIT 1', [locationID || null]);
-    const pickupName = pickup?.storageName || pickup?.building || locationDetail;
-    if (!APPROVED_PICKUP_LOCATIONS.includes(pickupName)) {
-      return res.status(400).json({ error: 'Choose one of the current Guard House pickup locations.' });
-    }
+    const [[pickup]] = await db.execute('SELECT locationID FROM STORAGE_LOCATIONS WHERE locationID = ? AND isActive = 1 LIMIT 1', [locationID || null]);
+    if (!pickup) return res.status(400).json({ error: 'Choose a current pick-up location.' });
   }
   const userID = req.user.userID;
   let cleanItemPhoto = itemPhotoData || null;
@@ -1014,6 +1023,7 @@ app.get('/api/locations', async (req, res) => {
     const [locations] = await db.execute(`
       SELECT locationID, storageName, building, photoData
       FROM STORAGE_LOCATIONS
+      WHERE isActive = 1
       ORDER BY storageName ASC
     `);
 
@@ -1027,16 +1037,76 @@ app.get('/api/locations', async (req, res) => {
   }
 });
 
-const APPROVED_PICKUP_LOCATIONS = ['Guard House - Main Gate', 'Guard House - Green Gate'];
 app.get('/api/pickup-locations', async (req, res) => {
   try {
     const [locations] = await db.execute(
-      'SELECT locationID, storageName, building, photoData FROM STORAGE_LOCATIONS WHERE storageName IN (?, ?) ORDER BY storageName ASC',
-      APPROVED_PICKUP_LOCATIONS
+      'SELECT locationID, storageName, building, photoData FROM STORAGE_LOCATIONS WHERE isActive = 1 ORDER BY storageName ASC'
     );
     res.json(locations);
   } catch (err) {
     res.status(500).json({ error: 'Could not fetch pickup locations.' });
+  }
+});
+
+app.post('/api/locations', authenticateAdmin, async (req, res) => {
+  const storageName = String(req.body?.storageName || '').trim();
+  if (!storageName || storageName.length > 150) {
+    return res.status(400).json({ error: 'Enter a location name up to 150 characters.' });
+  }
+
+  try {
+    const [existing] = await db.execute(
+      'SELECT locationID, isActive FROM STORAGE_LOCATIONS WHERE LOWER(TRIM(storageName)) = LOWER(?) OR LOWER(TRIM(building)) = LOWER(?) LIMIT 1',
+      [storageName, storageName]
+    );
+    if (existing.length && Number(existing[0].isActive) === 1) {
+      return res.status(409).json({ error: 'That location already exists.' });
+    }
+
+    let locationID;
+    if (existing.length) {
+      locationID = existing[0].locationID;
+      await db.execute(
+        'UPDATE STORAGE_LOCATIONS SET storageName = ?, building = ?, isActive = 1 WHERE locationID = ?',
+        [storageName, storageName, locationID]
+      );
+    } else {
+      const [result] = await db.execute(
+        'INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData, isActive) VALUES (?, ?, NULL, 1)',
+        [storageName, storageName]
+      );
+      locationID = result.insertId;
+    }
+
+    const [[location]] = await db.execute(
+      'SELECT locationID, storageName, building, photoData FROM STORAGE_LOCATIONS WHERE locationID = ?',
+      [locationID]
+    );
+    realtime.emitToAll('locations-changed', { action: 'added', locationID });
+    res.status(201).json(location);
+  } catch (err) {
+    console.error('LOCATION CREATE ERROR:', err);
+    res.status(500).json({ error: 'Could not save the location.' });
+  }
+});
+
+app.delete('/api/locations/:locationID', authenticateAdmin, async (req, res) => {
+  const locationID = Number(req.params.locationID);
+  if (!Number.isInteger(locationID) || locationID < 1) {
+    return res.status(400).json({ error: 'A valid location is required.' });
+  }
+
+  try {
+    const [result] = await db.execute(
+      'UPDATE STORAGE_LOCATIONS SET isActive = 0 WHERE locationID = ? AND isActive = 1',
+      [locationID]
+    );
+    if (!result.affectedRows) return res.status(404).json({ error: 'Location not found.' });
+    realtime.emitToAll('locations-changed', { action: 'removed', locationID });
+    res.json({ message: 'Location removed from active options.' });
+  } catch (err) {
+    console.error('LOCATION REMOVE ERROR:', err);
+    res.status(500).json({ error: 'Could not remove the location.' });
   }
 });
 

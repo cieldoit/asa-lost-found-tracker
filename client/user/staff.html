@@ -80,7 +80,7 @@
     <div class="tip-card">
       <div class="tip-content">
         <h3>How to recover items faster?</h3>
-        <p>Adding clear photos and specific locations significantly increases the chance of finding your item. Our automated matching system will notify you as soon as a potential match is found.</p>
+        <p>Adding clear photos and specific locations helps others recognize your item. Check the Lost and Found listings regularly for possible matches.</p>
         <div class="tip-tags">
           <div class="tip-tag"><i class="fa-solid fa-camera" aria-hidden="true"></i> Add Photos</div>
           <div class="tip-tag"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Be Specific</div>
@@ -235,29 +235,7 @@
             Last Seen Location <span style="color:var(--red-text)">*</span>
           </label>
           <div class="form-select-wrap">
-            <select class="form-select" id="lostLoc" onchange="toggleOtherLoc('lostLocOther', this)">
-              <option value="">Select Location</option>
-              <option>Guard House</option><option>Overpass</option><option>CSU Milk Processing Facility</option>
-              <option>CED Building</option><option>CHED Caraga Regional Office</option><option>Gasoline Station</option>
-              <option>Food Tech. Building</option><option>Food Innovation Center</option><option>Agro-Workshop/ CAA TESDA</option>
-              <option>Tissue Culture Laboratory</option><option>CAA Building</option><option>Green House</option>
-              <option>H.E.R.O Learning Commons</option><option>S &amp; T Building</option>
-              <option>Hostel Building (e.i Clinic Office)</option><option>Executive House</option>
-              <option>Diagnostic Laboratory</option><option>Farm Mechanization Center</option>
-              <option>New Administration Building</option><option>Old Administration Building</option>
-              <option>Oval</option><option>ORGMS Office/ Bookstore</option><option>Annex 3/ Senior High School</option>
-              <option>University Gymnasium &amp; Cultural Center</option><option>Physical Fitness Office</option>
-              <option>Old CAS Building</option><option>Kinaadman Building</option><option>CEIT Annex Building</option>
-              <option>Hiraya Building</option><option>Hinang Building</option><option>Chapel</option>
-              <option>Eco-Lodge</option><option>Old Farm Mechanization Center</option><option>Old Gents' Dormitory</option>
-              <option>Pig Pens</option><option>Native Chicken House</option><option>OATC</option>
-              <option>Vermi House/ Nursery/ Poultry</option><option>Botanical Garden</option><option>COFES Annex</option>
-              <option>Annex 2 Building</option><option>DOST Building</option><option>COFES Building</option>
-              <option>COFES Classroom/ Hostel</option><option>New Gents' Dormitory</option><option>Micoriza Office</option>
-              <option>Wood Workshop/ Tech Voc Building</option><option>Rooting Recovery Facility</option>
-              <option>New Ladies' Dormitory</option>
-              <option value="Others">Others (please specify)</option>
-            </select>
+            <select class="form-select" id="lostLoc" onchange="toggleOtherLoc('lostLocOther', this)"><option value="">Loading locations…</option><option value="Others">Others (please specify)</option></select>
             <div class="select-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></div>
           </div>
           <input class="form-input" type="text" id="lostLocOther" placeholder="Please specify the location..." style="display:none;margin-top:8px">
@@ -332,29 +310,7 @@
             Location Found <span style="color:var(--red-text)">*</span>
           </label>
           <div class="form-select-wrap">
-            <select class="form-select" id="foundLoc" onchange="toggleOtherLoc('foundLocOther', this)">
-              <option value="">Select Location</option>
-              <option>Guard House</option><option>Overpass</option><option>CSU Milk Processing Facility</option>
-              <option>CED Building</option><option>CHED Caraga Regional Office</option><option>Gasoline Station</option>
-              <option>Food Tech. Building</option><option>Food Innovation Center</option><option>Agro-Workshop/ CAA TESDA</option>
-              <option>Tissue Culture Laboratory</option><option>CAA Building</option><option>Green House</option>
-              <option>H.E.R.O Learning Commons</option><option>S &amp; T Building</option>
-              <option>Hostel Building (e.i Clinic Office)</option><option>Executive House</option>
-              <option>Diagnostic Laboratory</option><option>Farm Mechanization Center</option>
-              <option>New Administration Building</option><option>Old Administration Building</option>
-              <option>Oval</option><option>ORGMS Office/ Bookstore</option><option>Annex 3/ Senior High School</option>
-              <option>University Gymnasium &amp; Cultural Center</option><option>Physical Fitness Office</option>
-              <option>Old CAS Building</option><option>Kinaadman Building</option><option>CEIT Annex Building</option>
-              <option>Hiraya Building</option><option>Hinang Building</option><option>Chapel</option>
-              <option>Eco-Lodge</option><option>Old Farm Mechanization Center</option><option>Old Gents' Dormitory</option>
-              <option>Pig Pens</option><option>Native Chicken House</option><option>OATC</option>
-              <option>Vermi House/ Nursery/ Poultry</option><option>Botanical Garden</option><option>COFES Annex</option>
-              <option>Annex 2 Building</option><option>DOST Building</option><option>COFES Building</option>
-              <option>COFES Classroom/ Hostel</option><option>New Gents' Dormitory</option><option>Micoriza Office</option>
-              <option>Wood Workshop/ Tech Voc Building</option><option>Rooting Recovery Facility</option>
-              <option>New Ladies' Dormitory</option>
-              <option value="Others">Others (please specify)</option>
-            </select>
+            <select class="form-select" id="foundLoc" onchange="toggleOtherLoc('foundLocOther', this)"><option value="">Loading locations…</option><option value="Others">Others (please specify)</option></select>
             <div class="select-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></div>
           </div>
           <input class="form-input" type="text" id="foundLocOther" placeholder="Please specify the location..." style="display:none;margin-top:8px">

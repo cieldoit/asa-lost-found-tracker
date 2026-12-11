@@ -1609,6 +1609,20 @@ function renderRecentItems(items) {
   items.forEach(item => box.appendChild(buildItemCard(item)));
 }
 
+function escapeLocationHtml(value) {
+  return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
+}
+
+function populateReportLocationSelect(select, locations) {
+  if (!select) return;
+  const current = select.value;
+  const names = [...new Set((locations || []).map(location => location.storageName || location.building).filter(Boolean))];
+  select.innerHTML = '<option value="">Select Location</option>' +
+    names.map(name => `<option value="${escapeLocationHtml(name)}">${escapeLocationHtml(name)}</option>`).join('') +
+    '<option value="Others">Others (please specify)</option>';
+  if ([...names, 'Others'].includes(current)) select.value = current;
+}
+
 async function loadFormDropdowns() {
   try {
     const [categories, locations, pickupOptions] = await Promise.all([
@@ -1620,26 +1634,39 @@ async function loadFormDropdowns() {
     const catOptions = categories.map(c => `<option value="${c.categoryID}">${c.categoryName}</option>`).join('');
     ['lostCat','foundCat'].forEach(id => {
       const sel = document.getElementById(id);
-      if (sel) sel.innerHTML = `<option value="">Select Category</option>` + catOptions;
+      if (sel) {
+        const current = sel.value;
+        sel.innerHTML = `<option value="">Select Category</option>` + catOptions;
+        if (categories.some(category => String(category.categoryID) === current)) sel.value = current;
+      }
     });
 
     const filterOptions = categories.map(c => `<option value="${c.categoryName.toLowerCase()}">${c.categoryName}</option>`).join('');
     ['lostCatFilter','foundCatFilter'].forEach(id => {
       const sel = document.getElementById(id);
-      if (sel) sel.innerHTML = `<option value="">All Categories</option>` + filterOptions;
+      if (sel) {
+        const current = sel.value;
+        sel.innerHTML = `<option value="">All Categories</option>` + filterOptions;
+        if (categories.some(category => category.categoryName.toLowerCase() === current)) sel.value = current;
+      }
     });
+
+    ['lostLoc', 'foundLoc'].forEach(id => populateReportLocationSelect(document.getElementById(id), locations));
 
     const foundPickup = document.getElementById('foundPickup');
     if (foundPickup) {
+      const currentPickup = foundPickup.value;
       pickupLocations = pickupOptions;
       pickupLocationByID = Object.fromEntries(pickupOptions.map(l => [String(l.locationID), l]));
       foundPickup.innerHTML = `<option value="">Where is the item kept now<i class="fa-solid fa-check" aria-hidden="true"></i></option>` +
         pickupOptions.map(l => {
-          const photo = l.photoData ? String(l.photoData).replace(/"/g, '&quot;') : '';
-          const building = l.building && l.building !== l.storageName ? " - " + l.building : "";
-          return `<option value="${l.locationID}" data-name="${l.storageName}" data-photo="${photo}">${l.storageName}${building}</option>`;
+          const photo = l.photoData ? escapeLocationHtml(l.photoData) : '';
+          const name = l.storageName || l.building || '';
+          const building = l.building && l.building !== name ? " - " + l.building : "";
+          return `<option value="${escapeLocationHtml(l.locationID)}" data-name="${escapeLocationHtml(name)}" data-photo="${photo}">${escapeLocationHtml(name + building)}</option>`;
         }).join('');
-      foundPickup.addEventListener('change', updateFoundPickupPreview);
+      if (pickupOptions.some(location => String(location.locationID) === String(currentPickup))) foundPickup.value = currentPickup;
+      foundPickup.onchange = updateFoundPickupPreview;
       updateFoundPickupPreview();
     }
   } catch (err) {
@@ -1676,6 +1703,7 @@ const refreshStaffRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(async 
   if (type === 'connected' || type === 'heartbeat') return;
 
   const tasks = [];
+  if (type === 'locations-changed' && typeof loadFormDropdowns === 'function') tasks.push(loadFormDropdowns());
   if (['items-changed', 'claims-changed', 'admin-data-changed'].includes(type) && typeof loadItems === 'function') tasks.push(loadItems());
   if (currentPage === 'my-posts' && ['items-changed', 'claims-changed', 'admin-data-changed'].includes(type)) tasks.push(loadMyPosts());
   if (currentPage === 'claims' && ['claims-changed', 'notifications-changed'].includes(type)) tasks.push(window.asaLoadMyClaimsPage?.());

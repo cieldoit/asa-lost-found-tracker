@@ -58,7 +58,7 @@
       <div class="tip-card">
         <div class="tip-content">
           <h3>How to recover items faster?</h3>
-          <p>Adding clear photos and specific locations significantly increases the chance of finding your item. Our automated matching system will notify you as soon as a potential match is found.</p>
+          <p>Adding clear photos and specific locations helps others recognize your item. Check the Lost and Found listings regularly for possible matches.</p>
           <div class="tip-tags">
             <div class="tip-tag"><i class="fa-solid fa-camera" aria-hidden="true"></i> Add Photos</div>
             <div class="tip-tag"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Be Specific</div>
@@ -142,7 +142,7 @@
           <div class="form-group">
             <label class="form-label">Last Seen Location <span style="color:var(--red-text)">*</span></label>
             <div class="form-select-wrap"><select class="form-select" id="lostLoc" onchange="toggleOtherLoc('lostLocOther', this)">
-              <option value="">Select Location</option><option>Guard House</option><option>CCIS Building</option><option>Main Library</option><option>Flagpole Area</option><option>University Gymnasium</option><option value="Others">Others (please specify)</option>
+              <option value="">Loading locations…</option><option value="Others">Others (please specify)</option>
             </select><div class="select-arrow">⌄</div></div>
             <input class="form-input" type="text" id="lostLocOther" placeholder="Please specify the location..." style="display:none;margin-top:8px">
             <span class="field-error" id="lostLocErr" style="display:none">Please select or specify the last seen location.</span>
@@ -186,7 +186,7 @@
           <div class="form-group">
             <label class="form-label">Location Found <span style="color:var(--red-text)">*</span></label>
             <div class="form-select-wrap"><select class="form-select" id="foundLoc" onchange="toggleOtherLoc('foundLocOther', this)">
-              <option value="">Select Location</option><option>Guard House</option><option>CCIS Building</option><option>Main Library</option><option>Flagpole Area</option><option>University Gymnasium</option><option value="Others">Others (please specify)</option>
+              <option value="">Loading locations…</option><option value="Others">Others (please specify)</option>
             </select><div class="select-arrow">⌄</div></div>
             <input class="form-input" type="text" id="foundLocOther" placeholder="Please specify the location..." style="display:none;margin-top:8px">
             <span class="field-error" id="foundLocErr" style="display:none">Please select or specify where you found it.</span>

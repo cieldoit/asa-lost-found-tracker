@@ -241,10 +241,15 @@ router.get('/claims', async (req, res) => {
 router.put('/claims/:id/approve', async (req, res) => {
   try {
     const { pickupLocation, pickupSchedule, adminNote } = req.body || {};
-    const allowedPickupLocations = ['Guard House - Main Gate', 'Guard House - Green Gate'];
-
-    if (!pickupSchedule || !allowedPickupLocations.includes(pickupLocation)) {
-      return res.status(400).json({ error: 'Choose a current Guard House pickup location and enter a pickup schedule.' });
+    if (!pickupSchedule || !pickupLocation) {
+      return res.status(400).json({ error: 'Choose a current pick-up location and enter a pickup schedule.' });
+    }
+    const [activeLocations] = await db.query(
+      'SELECT locationID FROM STORAGE_LOCATIONS WHERE isActive = 1 AND LOWER(TRIM(COALESCE(storageName, building))) = LOWER(TRIM(?)) LIMIT 1',
+      [pickupLocation]
+    );
+    if (!activeLocations.length) {
+      return res.status(400).json({ error: 'Choose a current pick-up location and enter a pickup schedule.' });
     }
 
     const [claims] = await db.query(`
