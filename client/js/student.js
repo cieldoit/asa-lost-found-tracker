@@ -984,7 +984,7 @@ async function submitFoundItem() {
       finderContact: document.getElementById('finderContact').value.trim(),
       categoryID: cat,
       locationID: selectedPickup.id,
-      locationDetail: selectedPickup.name
+      locationDetail
     });
 
     showToast('success', 'Found Item Submitted', `"${title}" has been posted successfully. Report ID: ${submittedReport.reportCode}.`);

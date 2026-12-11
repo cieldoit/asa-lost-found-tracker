@@ -2,6 +2,7 @@
 // FULL JAVASCRIPT IMPLEMENTATION – photo upload removed from found report
 // ==============================================================
 const DEFAULT_LOCATIONS = ["Guard House","Overpass","CSU Milk Processing Facility","CED Building","CHED Caraga Regional Office","Gasoline Station","Food Tech. Building","Food Innovation Center","Agro-Workshop/ CAA TESDA","Tissue Culture Laboratory","CAA Building","Green House","H.E.R.O Learning Commons","S & T Building","Hostel Building (e.i Clinic Office)","Executive House","Diagnostic Laboratory","Farm Mechanization Center","New Administration Building","Old Administration Building","Oval","ORGMS Office/ Bookstore","Annex 3/ Senior High School","University Gymnasium & Cultural Center","Physical Fitness Office","Old CAS Building","Kinaadman Building","CEIT Annex Building","Hiraya Building","Hinang Building","Chapel","Eco-Lodge","Old Farm Mechanization Center","Old Gents' Dormitory","Pig Pens","Native Chicken House","OATC","Vermi House/ Nursery/ Poultry","Botanical Garden","COFES Annex","Annex 2 Building","DOST Building","COFES Building","COFES Classroom/ Hostel","New Gents' Dormitory","Micoriza Office","Wood Workshop/ Tech Voc Building","Rooting Recovery Facility","New Ladies' Dormitory"];
+const DEFAULT_PICKUP_LOCATIONS = ["Office of Student Welfare and Engagements (OSWE)","Office of Campus Safety and Security Services (OCSSS)","Guard House - Main Gate","Guard House - Green Gate","HERO Learning Commons - Second Floor (Left Wing)","HERO Learning Commons - Ground Floor"];
 const DEFAULT_CATEGORIES = ["Electronics","Clothing","Accessories","Documents","Books","Keys","Others"];
 const ADMIN_API_BASE = window.API_BASE || window.ASA_API_BASE || `${window.location.origin}/api`;
 const token = window.Auth?.getToken?.() || localStorage.getItem("asa_token") || localStorage.getItem("token");
@@ -17,9 +18,10 @@ let adminSessionReady = false;
 
 let categories = [...DEFAULT_CATEGORIES];
 let locations  = [...DEFAULT_LOCATIONS];
-let pickupLocations = [];
+let pickupLocations = [...DEFAULT_PICKUP_LOCATIONS];
 let categoryIdByName = Object.fromEntries(DEFAULT_CATEGORIES.map((name, index) => [name, index + 1]));
 let locationIdByName = {};
+let pickupLocationIdByName = {};
 let buildingPhotos = {};
 let pendingDeleteCard = null;
 let currentModalCard  = null;
@@ -55,9 +57,12 @@ async function loadAdminMeta() {
     if (Array.isArray(dbLocations)) {
       locations = dbLocations.map(l => l.storageName || l.building).filter(Boolean);
       locationIdByName = Object.fromEntries(dbLocations.map(l => [l.storageName || l.building, l.locationID]).filter(([name]) => !!name));
-      buildingPhotos = Object.fromEntries(dbLocations.map(l => [l.storageName || l.building, l.photoData]).filter(([name, photo]) => !!name && !!photo));
     }
-    if (Array.isArray(dbPickupLocations)) pickupLocations = dbPickupLocations.map(l => l.storageName || l.building).filter(Boolean);
+    if (Array.isArray(dbPickupLocations)) {
+      pickupLocations = dbPickupLocations.map(l => l.storageName || l.building).filter(Boolean);
+      pickupLocationIdByName = Object.fromEntries(dbPickupLocations.map(l => [l.storageName || l.building, l.locationID]).filter(([name]) => !!name));
+      buildingPhotos = Object.fromEntries(dbPickupLocations.map(l => [l.storageName || l.building, l.photoData]).filter(([name, photo]) => !!name && !!photo));
+    }
     populateAllSelects();
   } catch (err) {
     console.warn('Could not load admin metadata:', err.message);
@@ -89,6 +94,11 @@ function buildTagEditor(editorId, dataArr, onUpdate) {
           saveAdminLocation(val);
           return;
         }
+        if (editorId === 'pickupLocTagsEditor') {
+          input.value = '';
+          saveAdminPickupLocation(val);
+          return;
+        }
         dataArr.push(val);
         buildTagEditor(editorId, dataArr, onUpdate);
         onUpdate();
@@ -114,16 +124,35 @@ async function saveAdminLocation(storageName) {
     if (!res.ok) throw new Error(data.error || 'Could not save the location.');
     await loadAdminMeta();
     buildTagEditor('locTagsEditor', locations, populateAllSelects);
+    buildTagEditor('pickupLocTagsEditor', pickupLocations, populateAllSelects);
     buildBuildingGrid();
     showToast('success', 'Location Saved', `"${storageName}" is now available across the system.`);
   } catch (err) {
     showToast('error', 'Location Not Saved', err.message);
   }
 }
+async function saveAdminPickupLocation(storageName) {
+  try {
+    const res = await fetch(`${ADMIN_API_BASE}/pickup-locations`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+      body: JSON.stringify({ storageName })
+    });
+    const data = await res.json().catch(() => ({}));
+    if (!res.ok) throw new Error(data.error || 'Could not save the pick-up location.');
+    await loadAdminMeta();
+    buildTagEditor('locTagsEditor', locations, populateAllSelects);
+    buildTagEditor('pickupLocTagsEditor', pickupLocations, populateAllSelects);
+    buildBuildingGrid();
+    showToast('success', 'Pick-Up Location Saved', `"${storageName}" is now available across the system.`);
+  } catch (err) {
+    showToast('error', 'Pick-Up Location Not Saved', err.message);
+  }
+}
 function confirmRemoveTag(arr, index, editorId, onUpdate) {
   pendingTagDelete = { arr, index, editorId, onUpdate };
   const itemName = arr[index];
-  document.getElementById('tagDeleteMsg').textContent = editorId === 'locTagsEditor'
+  document.getElementById('tagDeleteMsg').textContent = ['locTagsEditor', 'pickupLocTagsEditor'].includes(editorId)
     ? `Remove "${itemName}" from new location choices? Existing item records will keep their saved location.`
     : `Are you sure you want to remove "${itemName}"? This cannot be undone.`;
   document.getElementById('tagDeletePopup').classList.add('active');
@@ -133,11 +162,13 @@ async function executeTagDelete() {
   if (pendingTagDelete) {
     const { arr, index, editorId, onUpdate } = pendingTagDelete;
     const removed = arr.splice(index, 1)[0];
-    if (editorId === 'locTagsEditor') {
-      const locationID = locationIdByName[removed];
+    if (editorId === 'locTagsEditor' || editorId === 'pickupLocTagsEditor') {
+      const isPickup = editorId === 'pickupLocTagsEditor';
+      const locationID = (isPickup ? pickupLocationIdByName : locationIdByName)[removed];
+      const endpoint = isPickup ? 'pickup-locations' : 'locations';
       try {
         if (!locationID) throw new Error('Could not find this location in the shared list. Refresh and try again.');
-        const res = await fetch(`${ADMIN_API_BASE}/locations/${encodeURIComponent(locationID)}`, {
+        const res = await fetch(`${ADMIN_API_BASE}/${endpoint}/${encodeURIComponent(locationID)}`, {
           method: 'DELETE',
           headers: { Authorization: `Bearer ${token}` }
         });
@@ -145,12 +176,14 @@ async function executeTagDelete() {
         if (!res.ok) throw new Error(data.error || 'Could not remove the location.');
         await loadAdminMeta();
         buildTagEditor('locTagsEditor', locations, populateAllSelects);
+        buildTagEditor('pickupLocTagsEditor', pickupLocations, populateAllSelects);
         buildBuildingGrid();
-        showToast('info', 'Location Removed', `"${removed}" was removed from new location choices across the system.`);
+        showToast('info', isPickup ? 'Pick-Up Location Removed' : 'Location Removed', `"${removed}" was removed from new location choices across the system.`);
       } catch (err) {
         await loadAdminMeta();
         buildTagEditor('locTagsEditor', locations, populateAllSelects);
-        showToast('error', 'Location Not Removed', err.message);
+        buildTagEditor('pickupLocTagsEditor', pickupLocations, populateAllSelects);
+        showToast('error', isPickup ? 'Pick-Up Location Not Removed' : 'Location Not Removed', err.message);
       }
       closeTagDeletePopup();
       return;
@@ -280,7 +313,7 @@ async function submitFoundItem() {
   const categoryID = categoryIdByName[document.getElementById('foundCat').value];
   const foundLocation = document.getElementById('foundLoc').value;
   const pickupLocation = document.getElementById('foundPickup').value;
-  const locationID = locationIdByName[pickupLocation] || null;
+  const locationID = pickupLocationIdByName[pickupLocation] || null;
 
   if (!title || !description || !categoryID || !foundLocation || !pickupLocation || !finderName || !finderContact) {
     showToast('error', 'Incomplete', 'Fill all required fields');
@@ -303,7 +336,7 @@ async function submitFoundItem() {
         finderName, finderContact,
         categoryID,
         locationID,
-        locationDetail: pickupLocation
+        locationDetail: foundLocation
       })
     });
 
@@ -861,8 +894,8 @@ function triggerBuildingUpload(loc) {
         });
         const data = await res.json().catch(() => ({}));
         if (!res.ok) throw new Error(data.error || 'Could not save photo.');
-        buildingPhotos[loc] = photoData;
-        locationIdByName[loc] = data.locationID || locationIdByName[loc];
+        buildingPhotos[loc] = data.photoData || photoData;
+        pickupLocationIdByName[loc] = data.locationID || pickupLocationIdByName[loc];
         buildBuildingGrid();
         updateBuildingThumbnails();
         updateFoundPickupPreview();
@@ -1732,6 +1765,7 @@ const refreshAdminRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(async 
   if (type === 'locations-changed') tasks.push((async () => {
     await loadAdminMeta();
     buildTagEditor('locTagsEditor', locations, populateAllSelects);
+    buildTagEditor('pickupLocTagsEditor', pickupLocations, populateAllSelects);
     buildBuildingGrid();
   })());
   if (['notifications-changed', 'claims-changed', 'admin-data-changed', 'items-changed'].includes(type)) {
@@ -1784,6 +1818,7 @@ document.addEventListener('DOMContentLoaded', async () => {
 
   buildTagEditor('catTagsEditor', categories, populateAllSelects);
   buildTagEditor('locTagsEditor', locations, populateAllSelects);
+  buildTagEditor('pickupLocTagsEditor', pickupLocations, populateAllSelects);
   buildBuildingGrid();
   document.getElementById('buildingGrid')?.addEventListener('click', event => {
     const target = event.target.closest('.building-photo-wrap');

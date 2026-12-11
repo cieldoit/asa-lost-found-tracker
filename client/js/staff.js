@@ -686,7 +686,7 @@ async function submitFoundItem() {
       finderContact: document.getElementById('finderContact').value.trim(),
       categoryID: cat,
       locationID: selectedPickup.id,
-      locationDetail: selectedPickup.name
+      locationDetail: foundLocFinal
     });
 
     ['finderName','finderContact'].forEach(id=>document.getElementById(id).value='');

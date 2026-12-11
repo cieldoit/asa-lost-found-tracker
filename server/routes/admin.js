@@ -245,7 +245,7 @@ router.put('/claims/:id/approve', async (req, res) => {
       return res.status(400).json({ error: 'Choose a current pick-up location and enter a pickup schedule.' });
     }
     const [activeLocations] = await db.query(
-      'SELECT locationID FROM STORAGE_LOCATIONS WHERE isActive = 1 AND LOWER(TRIM(COALESCE(storageName, building))) = LOWER(TRIM(?)) LIMIT 1',
+      'SELECT locationID FROM STORAGE_LOCATIONS WHERE isActive = 1 AND isPickupLocation = 1 AND LOWER(TRIM(COALESCE(storageName, building))) = LOWER(TRIM(?)) LIMIT 1',
       [pickupLocation]
     );
     if (!activeLocations.length) {

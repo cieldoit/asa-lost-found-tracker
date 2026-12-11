@@ -228,6 +228,17 @@ async function ensureStorageActiveColumn() {
   }
 }
 
+async function ensureStoragePickupTypeColumn() {
+  try {
+    await db.execute(`
+      ALTER TABLE STORAGE_LOCATIONS
+      ADD COLUMN isPickupLocation TINYINT(1) NOT NULL DEFAULT 0
+    `);
+  } catch (err) {
+    if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+  }
+}
+
 async function ensureItemPhotoColumn() {
   try {
     await db.execute(`
@@ -317,19 +328,67 @@ async function ensureFoundRetentionColumn() {
   }
 }
 
-async function ensureApprovedPickupLocations() {
-  for (const name of ['Guard House - Main Gate', 'Guard House - Green Gate']) {
-    const [rows] = await db.execute(
-      'SELECT locationID FROM STORAGE_LOCATIONS WHERE storageName = ? LIMIT 1',
-      [name]
+const DEFAULT_LAST_SEEN_LOCATIONS = [
+  'Guard House', 'Overpass', 'CSU Milk Processing Facility', 'CED Building',
+  'CHED Caraga Regional Office', 'Gasoline Station', 'Food Tech. Building',
+  'Food Innovation Center', 'Agro-Workshop/ CAA TESDA', 'Tissue Culture Laboratory',
+  'CAA Building', 'Green House', 'H.E.R.O Learning Commons', 'S & T Building',
+  'Hostel Building (e.i Clinic Office)', 'Executive House', 'Diagnostic Laboratory',
+  'Farm Mechanization Center', 'New Administration Building', 'Old Administration Building',
+  'Oval', 'ORGMS Office/ Bookstore', 'Annex 3/ Senior High School',
+  'University Gymnasium & Cultural Center', 'Physical Fitness Office', 'Old CAS Building',
+  'Kinaadman Building', 'CEIT Annex Building', 'Hiraya Building', 'Hinang Building',
+  'Chapel', 'Eco-Lodge', 'Old Farm Mechanization Center', "Old Gents' Dormitory",
+  'Pig Pens', 'Native Chicken House', 'OATC', 'Vermi House/ Nursery/ Poultry',
+  'Botanical Garden', 'COFES Annex', 'Annex 2 Building', 'DOST Building',
+  'COFES Building', 'COFES Classroom/ Hostel', "New Gents' Dormitory", 'Micoriza Office',
+  'Wood Workshop/ Tech Voc Building', 'Rooting Recovery Facility', "New Ladies' Dormitory"
+];
+
+const DEFAULT_PICKUP_LOCATIONS = [
+  'Office of Student Welfare and Engagements (OSWE)',
+  'Office of Campus Safety and Security Services (OCSSS)',
+  'Guard House - Main Gate',
+  'Guard House - Green Gate',
+  'HERO Learning Commons - Second Floor (Left Wing)',
+  'HERO Learning Commons - Ground Floor'
+];
+
+async function ensureLocationSeedMarkersTable() {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS ASA_LOCATION_SEED_MARKERS (
+      seedKey VARCHAR(100) NOT NULL PRIMARY KEY,
+      appliedAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+}
+
+async function seedLocationListOnce(seedKey, names, isPickupLocation) {
+  const [markers] = await db.execute(
+    'SELECT seedKey FROM ASA_LOCATION_SEED_MARKERS WHERE seedKey = ? LIMIT 1',
+    [seedKey]
+  );
+  if (markers.length) return;
+
+  for (const name of names) {
+    const [existing] = await db.execute(
+      'SELECT locationID FROM STORAGE_LOCATIONS WHERE LOWER(TRIM(storageName)) = LOWER(TRIM(?)) OR LOWER(TRIM(building)) = LOWER(TRIM(?)) LIMIT 1',
+      [name, name]
     );
-    if (!rows.length) {
+    if (existing.length) {
       await db.execute(
-        'INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData) VALUES (?, ?, NULL)',
-        [name, name]
+        'UPDATE STORAGE_LOCATIONS SET storageName = ?, building = ?, isActive = 1, isPickupLocation = ? WHERE locationID = ?',
+        [name, name, isPickupLocation ? 1 : 0, existing[0].locationID]
+      );
+    } else {
+      await db.execute(
+        'INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData, isActive, isPickupLocation) VALUES (?, ?, NULL, 1, ?)',
+        [name, name, isPickupLocation ? 1 : 0]
       );
     }
   }
+
+  await db.execute('INSERT INTO ASA_LOCATION_SEED_MARKERS (seedKey) VALUES (?)', [seedKey]);
 }
  
 async function ensureDatabaseColumns() {
@@ -347,6 +406,7 @@ async function ensureDatabaseColumns() {
   catch (err) { if (err.code !== 'ER_DUP_FIELDNAME') throw err; }
   await ensureStoragePhotoColumn();
   await ensureStorageActiveColumn();
+  await ensureStoragePickupTypeColumn();
   await ensureItemPhotoColumn();
   await ensureItemEditedAtColumn();
   await ensureUserProfilePhotoColumn();
@@ -354,7 +414,9 @@ async function ensureDatabaseColumns() {
   await ensureResponsibilityAgreementColumn();
   await ensureClaimPickupColumns();
   await ensureFoundRetentionColumn();
-  await ensureApprovedPickupLocations();
+  await ensureLocationSeedMarkersTable();
+  await seedLocationListOnce('campus-last-seen-locations-v1', DEFAULT_LAST_SEEN_LOCATIONS, false);
+  await seedLocationListOnce('asa-pickup-locations-v1', DEFAULT_PICKUP_LOCATIONS, true);
 }
 
 
@@ -551,7 +613,7 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
   if(!['lost','found'].includes(itemType)) return res.status(400).json({error:'Invalid item type.'});
   if(itemType==='found' && (!finderName || finderName.length>100 || !finderContact || finderContact.length>160)) return res.status(400).json({error:'Enter the finder name (up to 100 characters) and phone or email (up to 160 characters).'});
   if (itemType === 'found') {
-    const [[pickup]] = await db.execute('SELECT locationID FROM STORAGE_LOCATIONS WHERE locationID = ? AND isActive = 1 LIMIT 1', [locationID || null]);
+    const [[pickup]] = await db.execute('SELECT locationID FROM STORAGE_LOCATIONS WHERE locationID = ? AND isActive = 1 AND isPickupLocation = 1 LIMIT 1', [locationID || null]);
     if (!pickup) return res.status(400).json({ error: 'Choose a current pick-up location.' });
   }
   const userID = req.user.userID;
@@ -1023,7 +1085,7 @@ app.get('/api/locations', async (req, res) => {
     const [locations] = await db.execute(`
       SELECT locationID, storageName, building, photoData
       FROM STORAGE_LOCATIONS
-      WHERE isActive = 1
+      WHERE isActive = 1 AND isPickupLocation = 0
       ORDER BY storageName ASC
     `);
 
@@ -1040,7 +1102,7 @@ app.get('/api/locations', async (req, res) => {
 app.get('/api/pickup-locations', async (req, res) => {
   try {
     const [locations] = await db.execute(
-      'SELECT locationID, storageName, building, photoData FROM STORAGE_LOCATIONS WHERE isActive = 1 ORDER BY storageName ASC'
+      'SELECT locationID, storageName, building, photoData FROM STORAGE_LOCATIONS WHERE isActive = 1 AND isPickupLocation = 1 ORDER BY storageName ASC'
     );
     res.json(locations);
   } catch (err) {
@@ -1056,7 +1118,7 @@ app.post('/api/locations', authenticateAdmin, async (req, res) => {
 
   try {
     const [existing] = await db.execute(
-      'SELECT locationID, isActive FROM STORAGE_LOCATIONS WHERE LOWER(TRIM(storageName)) = LOWER(?) OR LOWER(TRIM(building)) = LOWER(?) LIMIT 1',
+      'SELECT locationID, isActive FROM STORAGE_LOCATIONS WHERE isPickupLocation = 0 AND (LOWER(TRIM(storageName)) = LOWER(?) OR LOWER(TRIM(building)) = LOWER(?)) LIMIT 1',
       [storageName, storageName]
     );
     if (existing.length && Number(existing[0].isActive) === 1) {
@@ -1067,12 +1129,12 @@ app.post('/api/locations', authenticateAdmin, async (req, res) => {
     if (existing.length) {
       locationID = existing[0].locationID;
       await db.execute(
-        'UPDATE STORAGE_LOCATIONS SET storageName = ?, building = ?, isActive = 1 WHERE locationID = ?',
+        'UPDATE STORAGE_LOCATIONS SET storageName = ?, building = ?, isActive = 1, isPickupLocation = 0 WHERE locationID = ?',
         [storageName, storageName, locationID]
       );
     } else {
       const [result] = await db.execute(
-        'INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData, isActive) VALUES (?, ?, NULL, 1)',
+        'INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData, isActive, isPickupLocation) VALUES (?, ?, NULL, 1, 0)',
         [storageName, storageName]
       );
       locationID = result.insertId;
@@ -1098,7 +1160,7 @@ app.delete('/api/locations/:locationID', authenticateAdmin, async (req, res) => 
 
   try {
     const [result] = await db.execute(
-      'UPDATE STORAGE_LOCATIONS SET isActive = 0 WHERE locationID = ? AND isActive = 1',
+      'UPDATE STORAGE_LOCATIONS SET isActive = 0 WHERE locationID = ? AND isActive = 1 AND isPickupLocation = 0',
       [locationID]
     );
     if (!result.affectedRows) return res.status(404).json({ error: 'Location not found.' });
@@ -1107,6 +1169,68 @@ app.delete('/api/locations/:locationID', authenticateAdmin, async (req, res) => 
   } catch (err) {
     console.error('LOCATION REMOVE ERROR:', err);
     res.status(500).json({ error: 'Could not remove the location.' });
+  }
+});
+
+app.post('/api/pickup-locations', authenticateAdmin, async (req, res) => {
+  const storageName = String(req.body?.storageName || '').trim();
+  if (!storageName || storageName.length > 150) {
+    return res.status(400).json({ error: 'Enter a pick-up location name up to 150 characters.' });
+  }
+
+  try {
+    const [existing] = await db.execute(
+      'SELECT locationID, isActive FROM STORAGE_LOCATIONS WHERE isPickupLocation = 1 AND (LOWER(TRIM(storageName)) = LOWER(?) OR LOWER(TRIM(building)) = LOWER(?)) LIMIT 1',
+      [storageName, storageName]
+    );
+    if (existing.length && Number(existing[0].isActive) === 1) {
+      return res.status(409).json({ error: 'That pick-up location already exists.' });
+    }
+
+    let locationID;
+    if (existing.length) {
+      locationID = existing[0].locationID;
+      await db.execute(
+        'UPDATE STORAGE_LOCATIONS SET storageName = ?, building = ?, isActive = 1, isPickupLocation = 1 WHERE locationID = ?',
+        [storageName, storageName, locationID]
+      );
+    } else {
+      const [result] = await db.execute(
+        'INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData, isActive, isPickupLocation) VALUES (?, ?, NULL, 1, 1)',
+        [storageName, storageName]
+      );
+      locationID = result.insertId;
+    }
+
+    const [[location]] = await db.execute(
+      'SELECT locationID, storageName, building, photoData FROM STORAGE_LOCATIONS WHERE locationID = ?',
+      [locationID]
+    );
+    realtime.emitToAll('locations-changed', { action: 'pickup-added', locationID });
+    res.status(201).json(location);
+  } catch (err) {
+    console.error('PICKUP LOCATION CREATE ERROR:', err);
+    res.status(500).json({ error: 'Could not save the pick-up location.' });
+  }
+});
+
+app.delete('/api/pickup-locations/:locationID', authenticateAdmin, async (req, res) => {
+  const locationID = Number(req.params.locationID);
+  if (!Number.isInteger(locationID) || locationID < 1) {
+    return res.status(400).json({ error: 'A valid pick-up location is required.' });
+  }
+
+  try {
+    const [result] = await db.execute(
+      'UPDATE STORAGE_LOCATIONS SET isActive = 0 WHERE locationID = ? AND isActive = 1 AND isPickupLocation = 1',
+      [locationID]
+    );
+    if (!result.affectedRows) return res.status(404).json({ error: 'Pick-up location not found.' });
+    realtime.emitToAll('locations-changed', { action: 'pickup-removed', locationID });
+    res.json({ message: 'Pick-up location removed from active options.' });
+  } catch (err) {
+    console.error('PICKUP LOCATION REMOVE ERROR:', err);
+    res.status(500).json({ error: 'Could not remove the pick-up location.' });
   }
 });
 
@@ -1562,7 +1686,7 @@ app.put('/api/locations/photo', authenticateAdmin, async (req, res) => {
     photoData = uploadedPhoto.url;
     const cleanName = storageName.trim();
     const [existing] = await db.execute(
-      `SELECT locationID, photoData FROM STORAGE_LOCATIONS WHERE storageName = ? OR building = ? LIMIT 1`,
+      `SELECT locationID, photoData FROM STORAGE_LOCATIONS WHERE isPickupLocation = 1 AND (storageName = ? OR building = ?) LIMIT 1`,
       [cleanName, cleanName]
     );
 
@@ -1575,7 +1699,7 @@ app.put('/api/locations/photo', authenticateAdmin, async (req, res) => {
       );
     } else {
       const [result] = await db.execute(
-        `INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData) VALUES (?, ?, ?)`,
+        `INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData, isActive, isPickupLocation) VALUES (?, ?, ?, 1, 1)`,
         [cleanName, cleanName, photoData]
       );
       locationID = result.insertId;
