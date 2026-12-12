@@ -233,6 +233,22 @@
       flex: 1;
     }
 
+    .responsibility-agreement label {
+      display: flex;
+      align-items: flex-start;
+      gap: 8px;
+      color: #374151;
+      font-size: 13px;
+      font-weight: 400;
+      line-height: 1.5;
+    }
+
+    .responsibility-agreement input[type="checkbox"] {
+      flex: 0 0 auto;
+      margin: 3px 0 0;
+      accent-color: #1a5c2a;
+    }
+
     .form-label {
       display: flex;
       align-items: center;
@@ -478,7 +494,7 @@
               <span>Find belongings lost at work</span>
             </div>
             <div class="promo-feature">
-              <i class="fa-solid fa-bell"></i>
+              <i class="fa-solid fa-pen-to-square"></i>
               <span>Report items found around campus</span>
             </div>
             <div class="promo-feature">
@@ -517,6 +533,17 @@
                 <div class="form-group">
                   <label class="form-label">
                     <i class="fa-solid fa-user"></i>
+                    Middle Initial
+                  </label>
+                  <input class="form-input" type="text" placeholder="e.g., L" id="middle-initial" maxlength="1" autocomplete="additional-name">
+                  <div class="field-error" id="error-middle-initial">
+                    <i class="fa-solid fa-circle-exclamation"></i>
+                    <span></span>
+                  </div>
+                </div>
+                <div class="form-group">
+                  <label class="form-label">
+                    <i class="fa-solid fa-user"></i>
                     Last Name
                   </label>
                   <input class="form-input" type="text" placeholder="Enter last name" id="last-name">
@@ -530,9 +557,9 @@
               <div class="form-group">
                 <label class="form-label">
                   <i class="fa-solid fa-envelope"></i>
-                  Email <span class="label-note">(Required: @carsu.edu.ph)</span>
+                  Email <span class="label-note">(First initial + middle initial + last name)</span>
                 </label>
-                <input class="form-input" type="email" placeholder="staff.name@carsu.edu.ph" id="email">
+                <input class="form-input" type="email" placeholder="rldator@carsu.edu.ph" id="email" autocomplete="email">
                 <div class="field-error" id="error-email">
                   <i class="fa-solid fa-circle-exclamation"></i>
                   <span></span>
@@ -726,18 +753,29 @@ async function handleSignup(event) {
   clearAllErrors();
 
   const firstName = document.getElementById('first-name').value.trim();
+  const middleInitial = document.getElementById('middle-initial').value.trim();
   const lastName = document.getElementById('last-name').value.trim();
   const email = document.getElementById('email').value.trim();
   const password = document.getElementById('password').value;
   const confirmPassword = document.getElementById('confirm-password').value;
   const btn = event.target.querySelector('.btn-submit');
   let hasError = false;
-  const carsuEmailPattern = /^[a-zA-Z]+(\.[a-zA-Z]+)+@carsu\.edu\.ph$/;
+  const compactNamePart = value => value.normalize('NFD').replace(/[\u0300-\u036f]/g, '').replace(/[^a-z]/gi, '').toLowerCase();
 
   if (!firstName) { setFieldError('first-name', 'First name is required'); hasError = true; }
+  if (!middleInitial) { setFieldError('middle-initial', 'Middle initial is required'); hasError = true; }
+  else if (!/^[a-z]$/i.test(middleInitial)) { setFieldError('middle-initial', 'Enter one letter for your middle initial'); hasError = true; }
   if (!lastName) { setFieldError('last-name', 'Last name is required'); hasError = true; }
   if (!email) { setFieldError('email', 'Email is required'); hasError = true; }
-  else if (!carsuEmailPattern.test(email)) { setFieldError('email', 'Use firstname.lastname@carsu.edu.ph format'); hasError = true; }
+  else {
+    const normalizedFirstName = compactNamePart(firstName);
+    const normalizedLastName = compactNamePart(lastName);
+    const expectedEmail = `${normalizedFirstName[0] || ''}${middleInitial.toLowerCase()}${normalizedLastName}@carsu.edu.ph`;
+    if (!normalizedFirstName || !normalizedLastName || !/^[a-z]$/i.test(middleInitial) || email.toLowerCase() !== expectedEmail) {
+      setFieldError('email', 'Use your first initial + middle initial + last name, with no spaces (e.g., rldator@carsu.edu.ph)');
+      hasError = true;
+    }
+  }
   if (!password) { setFieldError('password', 'Password is required'); hasError = true; }
   else if (password.length < 8) { setFieldError('password', 'Password must be at least 8 characters'); hasError = true; }
   if (!confirmPassword) { setFieldError('confirm-password', 'Please confirm your password'); hasError = true; }
@@ -750,7 +788,7 @@ async function handleSignup(event) {
 
   setButtonLoading(btn, true);
   try {
-    await postJson('/register', { name: `${firstName} ${lastName}`, email, password, role: 'Staff', responsibilityAgreement: true });
+    await postJson('/register', { name: `${firstName} ${lastName}`, firstName, middleInitial, lastName, email, password, role: 'Staff', responsibilityAgreement: true });
     registeredEmail = email;
     document.getElementById('step1-container').style.display = 'none';
     document.getElementById('step2-container').style.display = 'block';

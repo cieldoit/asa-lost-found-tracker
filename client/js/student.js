@@ -100,7 +100,7 @@ class StudentHeader extends HTMLElement {
             Found Items
           </button>
           <button class="mnav-item" onclick="showPage('settings');closeMobileNav()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/></svg>
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/></svg>
             Settings
           </button>
         </div>
@@ -158,7 +158,7 @@ class StudentHeader extends HTMLElement {
   }
 
   setActivePage(page) {
-    ['dashboard','lost','found','my-posts','chat','claims'].forEach(p => {
+    ['dashboard','lost','found','archive','my-posts','chat','claims'].forEach(p => {
       this.querySelector(`#snav-${p}`)?.classList.remove('active');
       this.querySelector(`#smnav-${p}`)?.classList.remove('active');
     });
@@ -230,7 +230,7 @@ function escapeNotificationHtml(value) {
 function formatNotificationDate(value) {
   if (!value) return 'Just now';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Just now' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? 'Just now' : window.asaFormatDateTime(date);
 }
 
 function openStudentNotificationsModal() {
@@ -304,7 +304,7 @@ function closeMobileNav() {
 let currentPage = 'dashboard';
 
 function syncStudentPageUrl(page) {
-  const hashPages = new Set(['lost', 'found', 'my-posts', 'settings', 'chat', 'claims']);
+  const hashPages = new Set(['lost', 'found', 'archive', 'my-posts', 'settings', 'chat', 'claims']);
   const target = hashPages.has(page) ? `${window.location.pathname}#${page}` : window.location.pathname;
   if (window.location.pathname + window.location.hash !== target) {
     window.history.replaceState({}, '', target);
@@ -313,7 +313,7 @@ function syncStudentPageUrl(page) {
 
 function getInitialStudentPage() {
   const page = window.location.hash.replace('#', '');
-  return ['lost', 'found', 'my-posts', 'settings', 'chat', 'claims'].includes(page) ? page : 'dashboard';
+  return ['lost', 'found', 'archive', 'my-posts', 'settings', 'chat', 'claims'].includes(page) ? page : 'dashboard';
 }
 
 
@@ -478,7 +478,7 @@ async function loadGlobalItemStats() {
   }
 }
 function applyStudentItems(items, shouldCache = true) {
-  const itemList = Array.isArray(items) ? items : [];
+  const itemList = (Array.isArray(items) ? items : []).filter(item => !item.resolvedAt && String(item.itemStatus || '').toLowerCase() !== 'resolved');
   allItems = itemList;
   if (shouldCache) {
     try { localStorage.setItem(STUDENT_ITEMS_CACHE_KEY, JSON.stringify(itemList.slice(0, 40))); }
@@ -537,9 +537,9 @@ function buildItemCard(item) {
   const gradient = isLost ? 'linear-gradient(135deg,#dbeafe,#bfdbfe)' : 'linear-gradient(135deg,#dcfce7,#bbf7d0)';
   const emoji = getCategoryEmoji(categoryName, title);
   const rawDate = data.createdAt || data.dateOccured || new Date().toISOString();
-  const date = Number.isNaN(new Date(rawDate).getTime()) ? '' : new Date(rawDate).toLocaleString();
+  const date = Number.isNaN(new Date(rawDate).getTime()) ? '' : window.asaFormatDateTime(rawDate);
   const editedRaw = data.editedAt || null;
-  const editedDate = editedRaw && !Number.isNaN(new Date(editedRaw).getTime()) ? new Date(editedRaw).toLocaleString() : '';
+  const editedDate = editedRaw && !Number.isNaN(new Date(editedRaw).getTime()) ? window.asaFormatDateTime(editedRaw) : '';
   const pickupName = data.locationName || data.location || data.locationDetail || 'Campus';
   const pickupPhoto = data.locationPhoto || '';
   const itemPhoto = data.itemPhotoData || '';
@@ -906,7 +906,7 @@ async function submitLostItem() {
     const submittedReport = await ItemsAPI.report({
       title,
       description: desc,
-      dateOccured: new Date().toISOString().split('T')[0],
+      dateOccured: window.asaLocalDateInputValue(),
       itemType: 'lost',
       categoryID: cat,
       itemPhotoData: await getLostItemPhotoData(),
@@ -974,7 +974,7 @@ async function submitFoundItem() {
     const submittedReport = await ItemsAPI.report({
       title,
       description: desc,
-      dateOccured: new Date().toISOString().split('T')[0],
+      dateOccured: window.asaLocalDateInputValue(),
       itemType: 'found',
       finderName: document.getElementById('finderName').value.trim(),
       finderContact: document.getElementById('finderContact').value.trim(),
@@ -1375,10 +1375,10 @@ function openItemModal(card) {
   document.getElementById('modalLoc').textContent = `Location: ${loc}`;
   document.getElementById('modalDate').textContent = `Date: ${date}`;
 
-  // Show claim button only for found items
+  // Resolved found items are view-only.
   const claimBtn  = document.getElementById('claimBtn');
   const reportBtn = document.getElementById('reportItemBtn');
-  if (String(type).toLowerCase() === 'found') {
+  if (String(type).toLowerCase() === 'found' && card.dataset.itemStatus !== 'resolved') {
     if (claimBtn) claimBtn.style.display = 'block';
   } else {
     if (claimBtn) claimBtn.style.display = 'none';

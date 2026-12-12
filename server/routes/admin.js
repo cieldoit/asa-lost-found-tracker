@@ -14,7 +14,7 @@ router.get('/stats', async (req, res) => {
         (SELECT COUNT(*) FROM ITEMS WHERE itemType = 'lost') AS totalLost,
         (SELECT COUNT(*) FROM ITEMS WHERE itemType = 'found') AS totalFound,
         (SELECT COUNT(*) FROM CLAIMS WHERE claimStatus = 'pending') AS pendingClaims,
-        (SELECT COUNT(*) FROM ITEMS WHERE itemStatus = 'claimed') AS resolvedItems
+        (SELECT COUNT(*) FROM ITEMS WHERE resolvedAt IS NOT NULL OR itemStatus = 'resolved') AS resolvedItems
     `);
 
     res.json({
@@ -76,6 +76,7 @@ router.get('/items', async (req, res) => {
         i.description,
         i.itemType,
         i.itemStatus,
+        i.resolvedAt,
         i.locationID,
         i.locationDetail,
         i.itemPhotoData,
@@ -169,11 +170,11 @@ router.put('/items/:id/resolve', async (req, res) => {
     if (items.length === 0) return res.status(404).json({ error: "Item not found." });
     const item = items[0];
 
-    await db.query(`UPDATE ITEMS SET itemStatus = 'claimed' WHERE itemID = ?`, [req.params.id]);
+    await db.query(`UPDATE ITEMS SET resolvedAt = COALESCE(resolvedAt, CURRENT_TIMESTAMP) WHERE itemID = ?`, [req.params.id]);
 
     await db.query(`INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)`, [
       item.userID, req.params.id,
-      `Your item "${item.title}" has been marked as resolved/claimed.`
+      `Your item "${item.title}" has been marked as resolved.`
     ]);
 
     realtime.emitToUser(item.userID, 'notifications-changed', { reason: 'item-resolved', itemID: req.params.id });

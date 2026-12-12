@@ -144,7 +144,8 @@ function renderGuestItems(containerId, items) {
     const date = new Date(item.dateOccured).toLocaleDateString("en-US", {
       year: "numeric",
       month: "long",
-      day: "numeric"
+      day: "numeric",
+      timeZone: "Asia/Manila"
     });
 
     const pickupName = item.locationName || item.location || item.locationDetail || "Campus";

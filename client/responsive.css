@@ -55,8 +55,6 @@ table {
 
 pre,
 code,
-td,
-th,
 .card-desc,
 .modal-description,
 .page-intro,
@@ -188,7 +186,19 @@ th,
 
   .admin-table,
   .table-card table {
-    min-width: 640px;
+    min-width: 760px;
+    table-layout: auto;
+  }
+
+  /* Tables should scroll as a readable unit instead of squeezing every cell
+     until headings and values wrap one or two characters at a time. */
+  .admin-table th,
+  .admin-table td,
+  .table-card table th,
+  .table-card table td {
+    white-space: nowrap;
+    overflow-wrap: normal;
+    word-break: normal;
   }
 
   guest-header .home-header {

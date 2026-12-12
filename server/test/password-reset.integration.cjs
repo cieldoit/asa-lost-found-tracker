@@ -5,8 +5,8 @@ const outbox=[];let server,email,id;let count=0;
 const check=(ok,label)=>{assert.ok(ok,label);console.log('PASS '+label);count++;};
 (async()=>{try{
 try{await db.execute('ALTER TABLE USERS ADD COLUMN authVersion INT NOT NULL DEFAULT 0');}catch(e){if(e.code!=='ER_DUP_FIELDNAME')throw e;}
-email='reset_test_'+crypto.randomBytes(5).toString('hex')+'@example.invalid';
-const [user]=await db.execute("INSERT INTO USERS(userName,email,password,role,userStatus) VALUES(?,?,?,'Visitor','active')",[email,email,await bcrypt.hash('original-password',10)]);id=user.insertId;
+email='reset_test_'+crypto.randomBytes(5).toString('hex')+'@carsu.edu.ph';
+const [user]=await db.execute("INSERT INTO USERS(userName,email,password,role,userStatus) VALUES(?,?,?,'Student','active')",[email,email,await bcrypt.hash('original-password',10)]);id=user.insertId;
 const app=express();app.use(express.json());app.use('/api',routes({db,mailer:{sendMail:async m=>outbox.push(m)},configured:()=>true,origin:()=> 'http://localhost:5000'}));
 app.use('/unconfigured',routes({db,mailer:{},configured:()=>false,origin:()=> 'http://localhost:5000'}));
 app.use('/failure',routes({db,mailer:{sendMail:async()=>{throw new Error('Test provider failure')}},configured:()=>true,origin:()=> 'http://localhost:5000'}));
@@ -15,7 +15,9 @@ const post=async(p,body)=>{const r=await fetch(base+p,{method:'POST',headers:{'C
 const token=()=>outbox.at(-1).html.match(/token=([a-f0-9]{64})/)[1];
 let r=await post('/unconfigured/forgot-password',{email});check(r.status===503,'Missing email configuration reported');
 r=await post('/api/forgot-password',{email:'invalid'});check(r.status===400,'Invalid email rejected');
-const unknown=await post('/api/forgot-password',{email:'unknown_'+email});r=await post('/api/forgot-password',{email});check(r.status===202&&JSON.stringify(r)===JSON.stringify(unknown),'Known and unknown accounts get identical responses');
+ r=await post('/api/forgot-password',{email:'person@gmail.com'});check(r.status===400&&/CSU campus email/.test(r.data.error),'Non-campus email rejected');
+const unknown=await post('/api/forgot-password',{email:'unknown_'+email});check(unknown.status===404&&/No ASA account is registered/.test(unknown.data.error),'Unknown account is reported');
+r=await post('/api/forgot-password',{email});check(r.status===202,'Active account reset request accepted');
 let t=token();let [rows]=await db.execute('SELECT token FROM PASSWORD_RESETS WHERE email=?',[email]);check(rows[0].token!==t&&rows[0].token===crypto.createHash('sha256').update(t).digest('hex'),'Only hashed token stored');
 r=await post('/api/reset-password',{token:t,password:'short'});check(r.status===400,'Short password rejected');
 r=await post('/api/reset-password',{token:t,password:'secure-new-password'});check(r.status===200,'Valid reset accepted');

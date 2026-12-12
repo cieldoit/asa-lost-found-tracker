@@ -7,8 +7,8 @@
     const reportDate = new Date(reportedAt);
     if (Number.isNaN(reportDate.getTime())) return null;
     const deadline = new Date(reportDate);
-    deadline.setFullYear(deadline.getFullYear() + 1);
-    const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric' }).format(deadline);
+    deadline.setUTCFullYear(deadline.getUTCFullYear() + 1);
+    const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'short', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(deadline);
     const remaining = Math.ceil((deadline.getTime() - Date.now()) / 86400000);
     if (remaining <= 0) return { className: 'found-retention-due', text: 'One-year claim period ended · awaiting admin review', label: 'Claim period ended', sublabel: 'Admin review' };
     return {

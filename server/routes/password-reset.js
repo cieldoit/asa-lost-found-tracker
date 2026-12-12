@@ -22,13 +22,17 @@ module.exports = function passwordResetRoutes({ db, mailer, configured = () => B
     const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
     if (!email || email.length > 100 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) return res.status(400).json({ error: 'Enter a valid email address.' });
     if (limited('forgot-ip:' + req.ip, 10) || limited('email:' + digest(email), 3)) return res.status(429).json({ error: 'Too many reset requests. Try again in 15 minutes.' });
+    if (!/^[^\s@]+@carsu\.edu\.ph$/i.test(email)) return res.status(400).json({ error: 'Use your CSU campus email address ending in @carsu.edu.ph.' });
     let base;
     try { base = new URL(origin()); } catch { return res.status(503).json({ error: 'Password recovery is not configured. Please contact the administrator.' }); }
     if (!configured() || !['https:', 'http:'].includes(base.protocol) || (base.protocol === 'http:' && !['localhost','127.0.0.1'].includes(base.hostname))) return res.status(503).json({ error: 'Password recovery email is not available yet. Please contact the administrator.' });
     let tokenHash;
+    let accountLookupCompleted = false;
     try {
-      const [users] = await db.execute("SELECT email FROM USERS WHERE email = ? AND userStatus = 'active'", [email]);
-      if (!users.length) return res.status(202).json({ message: GENERIC });
+      const [users] = await db.execute('SELECT email, userStatus FROM USERS WHERE LOWER(email) = LOWER(?) LIMIT 1', [email]);
+      accountLookupCompleted = true;
+      if (!users.length) return res.status(404).json({ error: 'No ASA account is registered with that email address.' });
+      if (users[0].userStatus !== 'active') return res.status(403).json({ error: 'This account is registered but is not active. Please contact an ASA administrator.' });
       const token = crypto.randomBytes(32).toString('hex');
       tokenHash = digest(token);
       await db.execute(`INSERT INTO PASSWORD_RESETS (email, token, expiresAt) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE))
@@ -40,8 +44,10 @@ module.exports = function passwordResetRoutes({ db, mailer, configured = () => B
       return res.status(202).json({ message: GENERIC });
     } catch {
       if (tokenHash) await db.execute('DELETE FROM PASSWORD_RESETS WHERE token = ?', [tokenHash]).catch(() => {});
-      // Do not reveal account existence or provider details to the requester.
       console.warn('Password reset request failed; check database and email provider configuration.');
+      // Report database lookup outages uniformly, without implying an account
+      // status. Keep delivery details hidden after an active account is matched.
+      if (!accountLookupCompleted) return res.status(503).json({ error: 'Password recovery could not check your request right now. Please try again later or contact ASA support.' });
       return res.status(202).json({ message: GENERIC });
     }
   });

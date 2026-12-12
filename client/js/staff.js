@@ -149,7 +149,7 @@ class StaffHeader extends HTMLElement {
   }
 
   setActivePage(page) {
-    const navPages = ['dashboard','lost','found','my-posts','chat','claims'];
+    const navPages = ['dashboard','lost','found','archive','my-posts','chat','claims'];
     navPages.forEach(p => {
       const d = this.querySelector(`#snav-${p}`);
       const m = this.querySelector(`#smnav-${p}`);
@@ -243,7 +243,7 @@ function escapeNotificationHtml(value) {
 function formatNotificationDate(value) {
   if (!value) return 'Just now';
   const date = new Date(value);
-  return Number.isNaN(date.getTime()) ? 'Just now' : date.toLocaleString();
+  return Number.isNaN(date.getTime()) ? 'Just now' : window.asaFormatDateTime(date);
 }
 
 function openStaffNotificationsModal() {
@@ -378,7 +378,7 @@ function updateFoundPickupPreview() {
 }
 
 function syncStaffPageUrl(page) {
-  const hashPages = new Set(['lost', 'found', 'my-posts', 'settings', 'chat', 'claims']);
+  const hashPages = new Set(['lost', 'found', 'archive', 'my-posts', 'settings', 'chat', 'claims']);
   const target = hashPages.has(page) ? `${window.location.pathname}#${page}` : window.location.pathname;
   if (window.location.pathname + window.location.hash !== target) {
     window.history.replaceState({}, '', target);
@@ -387,7 +387,7 @@ function syncStaffPageUrl(page) {
 
 function getInitialStaffPage() {
   const page = window.location.hash.replace('#', '');
-  return ['lost', 'found', 'my-posts', 'settings', 'chat', 'claims'].includes(page) ? page : 'dashboard';
+  return ['lost', 'found', 'archive', 'my-posts', 'settings', 'chat', 'claims'].includes(page) ? page : 'dashboard';
 }
 
 
@@ -609,7 +609,7 @@ async function submitLostItem() {
     const submittedReport = await ItemsAPI.report({
       title,
       description: desc,
-      dateOccured: new Date().toISOString().split('T')[0],
+      dateOccured: window.asaLocalDateInputValue(),
       itemType: 'lost',
       categoryID: cat,
       itemPhotoData: await getLostItemPhotoData(),
@@ -678,7 +678,7 @@ async function submitFoundItem() {
     const submittedReport = await ItemsAPI.report({
       title,
       description: desc,
-      dateOccured: new Date().toISOString().split('T')[0],
+      dateOccured: window.asaLocalDateInputValue(),
       itemType: 'found',
       finderName: document.getElementById('finderName').value.trim(),
       finderContact: document.getElementById('finderContact').value.trim(),
@@ -1074,7 +1074,7 @@ function openItemModal(card) {
   const claimBtn = document.getElementById('claimBtn');
   const reportBtn = document.getElementById('reportItemBtn');
 
-  if (String(type).toLowerCase() === 'found') {
+  if (String(type).toLowerCase() === 'found' && card.dataset.itemStatus !== 'resolved') {
     if (claimBtn) claimBtn.style.display = 'block';
   } else {
     if (claimBtn) claimBtn.style.display = 'none';
@@ -1463,7 +1463,7 @@ async function loadGlobalItemStats() {
   }
 }
 function applyStaffItems(items, shouldCache = true) {
-  const itemList = Array.isArray(items) ? items : [];
+  const itemList = (Array.isArray(items) ? items : []).filter(item => !item.resolvedAt && String(item.itemStatus || '').toLowerCase() !== 'resolved');
   allItems = itemList;
   if (shouldCache) {
     try { localStorage.setItem(STAFF_ITEMS_CACHE_KEY, JSON.stringify(itemList.slice(0, 40))); }
@@ -1521,9 +1521,9 @@ function buildItemCard(item) {
   const gradient = isLost ? 'linear-gradient(135deg,#dbeafe,#bfdbfe)' : 'linear-gradient(135deg,#dcfce7,#bbf7d0)';
   const emoji = getCategoryEmoji(categoryName, title);
   const rawDate = data.createdAt || data.dateOccured || new Date().toISOString();
-  const date = Number.isNaN(new Date(rawDate).getTime()) ? '' : new Date(rawDate).toLocaleString();
+  const date = Number.isNaN(new Date(rawDate).getTime()) ? '' : window.asaFormatDateTime(rawDate);
   const editedRaw = data.editedAt || null;
-  const editedDate = editedRaw && !Number.isNaN(new Date(editedRaw).getTime()) ? new Date(editedRaw).toLocaleString() : '';
+  const editedDate = editedRaw && !Number.isNaN(new Date(editedRaw).getTime()) ? window.asaFormatDateTime(editedRaw) : '';
   const pickupName = data.locationName || data.location || data.locationDetail || 'Campus';
   const pickupPhoto = data.locationPhoto || '';
   const itemPhoto = data.itemPhotoData || '';

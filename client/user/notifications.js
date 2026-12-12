@@ -269,7 +269,9 @@ function createNotifItem(n) {
           color: ${isUnread ? "#166534" : "#9ca3af"};
           font-weight: ${isUnread ? "700" : "400"};
         ">
-          ${new Date(n.createdAt).toLocaleString()}
+          ${new Intl.DateTimeFormat(undefined, {
+            year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Manila'
+          }).format(new Date(n.createdAt))}
         </small>
       </div>
 

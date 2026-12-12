@@ -3,6 +3,35 @@
 ============================================================ */
 
 const API_BASE = window.ASA_API_BASE || `${window.location.origin}/api`;
+const ASA_TIME_ZONE = 'Asia/Manila';
+
+window.asaLocalDateInputValue = (date = new Date()) => {
+  const dateParts = new Intl.DateTimeFormat('en-CA', {
+    year: 'numeric', month: '2-digit', day: '2-digit', timeZone: ASA_TIME_ZONE
+  }).formatToParts(date);
+  const parts = Object.fromEntries(dateParts.map(part => [part.type, part.value]));
+  const { year, month, day } = parts;
+  return `${year}-${month}-${day}`;
+};
+
+window.asaFormatDateTime = (value, options = {}) => {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric', month: 'numeric', day: 'numeric',
+    hour: 'numeric', minute: '2-digit', second: '2-digit',
+    ...options, timeZone: ASA_TIME_ZONE
+  }).format(date);
+};
+
+window.asaFormatDate = (value, options = {}) => {
+  const date = value instanceof Date ? value : new Date(value);
+  if (Number.isNaN(date.getTime())) return '';
+  return new Intl.DateTimeFormat(undefined, {
+    year: 'numeric', month: 'numeric', day: 'numeric',
+    ...options, timeZone: ASA_TIME_ZONE
+  }).format(date);
+};
 
 const Auth = {
   save(token, role, userName) {
@@ -304,6 +333,7 @@ const AuthAPI = {
 
 const ItemsAPI = {
   async browse() { return apiFetch('/items/browse'); },
+  async archive() { return apiFetch('/items/archive'); },
   async stats() { return apiFetch('/items/stats'); },
   async getMyPosts() { return apiFetch('/items/my'); },
   async updateMyPost(itemID, itemData) {

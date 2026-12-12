@@ -23,7 +23,8 @@ router.get('/', authenticateToken, async (req, res) => {
   res.set('Cache-Control', 'no-store');
   try {
     const [rows] = await db.query(`
-      SELECT notifID, userID, itemID, message, isRead, createdAt
+      SELECT notifID, userID, itemID, message, isRead,
+        CAST(UNIX_TIMESTAMP(createdAt) * 1000 AS UNSIGNED) AS createdAt
       FROM NOTIFICATIONS
       WHERE userID = ?
       ORDER BY createdAt DESC, notifID DESC

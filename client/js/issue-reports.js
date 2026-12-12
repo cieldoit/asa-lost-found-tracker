@@ -192,7 +192,9 @@
   function issueTypeLabel(type) { return TYPES[type] || 'Other'; }
   function formatDate(value) {
     const date = value ? new Date(value) : null;
-    return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : '—';
+    return date && !Number.isNaN(date.getTime()) ? new Intl.DateTimeFormat(undefined, {
+      year: 'numeric', month: 'numeric', day: 'numeric', hour: 'numeric', minute: '2-digit', second: '2-digit', timeZone: 'Asia/Manila'
+    }).format(date) : '—';
   }
 
   function isAdminPage() {

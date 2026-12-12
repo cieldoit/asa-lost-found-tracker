@@ -114,6 +114,7 @@ async function sweepFoundRetentionReminders() {
       `SELECT itemID, title FROM ITEMS
        WHERE itemType = 'found'
          AND LOWER(itemStatus) IN ('pending', 'approved')
+         AND resolvedAt IS NULL
          AND createdAt <= DATE_SUB(NOW(), INTERVAL 1 YEAR)
          AND donationNoticeSentAt IS NULL
        FOR UPDATE`
@@ -328,6 +329,29 @@ async function ensureFoundRetentionColumn() {
   }
 }
 
+async function ensureItemResolvedAtColumn() {
+  try {
+    await db.execute('ALTER TABLE ITEMS ADD COLUMN resolvedAt TIMESTAMP NULL DEFAULT NULL');
+  } catch (err) {
+    if (err.code !== 'ER_DUP_FIELDNAME') throw err;
+  }
+
+  // Older releases used `claimed` for both approved claims and completed resolutions.
+  // Recover unambiguous completed records while leaving claims awaiting pickup active.
+  await db.execute(`
+    UPDATE ITEMS i
+    SET resolvedAt = COALESCE(i.editedAt, i.createdAt, CURRENT_TIMESTAMP)
+    WHERE i.itemStatus = 'claimed'
+      AND i.resolvedAt IS NULL
+      AND NOT EXISTS (
+        SELECT 1 FROM CLAIMS c
+        WHERE c.itemID = i.itemID
+          AND c.claimStatus = 'approved'
+          AND c.retrievedAt IS NULL
+      )
+  `);
+}
+
 const DEFAULT_LAST_SEEN_LOCATIONS = [
   'Guard House', 'Overpass', 'CSU Milk Processing Facility', 'CED Building',
   'CHED Caraga Regional Office', 'Gasoline Station', 'Food Tech. Building',
@@ -414,6 +438,7 @@ async function ensureDatabaseColumns() {
   await ensureResponsibilityAgreementColumn();
   await ensureClaimPickupColumns();
   await ensureFoundRetentionColumn();
+  await ensureItemResolvedAtColumn();
   await ensureLocationSeedMarkersTable();
   await seedLocationListOnce('campus-last-seen-locations-v1', DEFAULT_LAST_SEEN_LOCATIONS, false);
   await seedLocationListOnce('asa-pickup-locations-v1', DEFAULT_PICKUP_LOCATIONS, true);
@@ -766,15 +791,17 @@ app.post('/api/claims', authenticateToken, async (req, res) => {
       [userID]
     );
     const [items] = await db.execute(
-      `SELECT title, itemType FROM ITEMS WHERE itemID = ?`,
+      `SELECT title, itemType, resolvedAt FROM ITEMS WHERE itemID = ?`,
       [itemID]
     );
+
+    if (!items.length) return res.status(404).json({ error: 'Item not found.' });
+    if (items[0].resolvedAt) return res.status(409).json({ error: 'This item has been resolved and archived.' });
 
     const claimantName = claimants[0]?.userName || 'Someone';
     const itemTitle = items[0]?.title || 'an item';
     const itemType = items[0]?.itemType || 'item';
 
-    if (!items.length) return res.status(404).json({ error: 'Item not found.' });
     let attachment;
     try {
       if (attachmentData) {
@@ -946,6 +973,7 @@ app.get('/api/items/browse', async (req, res) => {
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
       LEFT JOIN USERS u ON i.userID = u.userID
       WHERE i.itemStatus IN ('pending', 'approved')
+        AND i.resolvedAt IS NULL
       ORDER BY i.createdAt DESC
     `);
 
@@ -958,6 +986,30 @@ app.get('/api/items/browse', async (req, res) => {
       error: "Could not fetch items.",
       details: err.message
     });
+  }
+});
+
+app.get('/api/items/archive', authenticateToken, async (req, res) => {
+  try {
+    const [items] = await db.execute(`
+      SELECT
+        i.itemID, i.userID, i.title, i.description, i.itemType,
+        i.categoryID, i.locationID, i.locationDetail, i.itemPhotoData,
+        sl.storageName AS locationName, i.dateOccured, i.createdAt, i.editedAt,
+        i.itemStatus, i.resolvedAt, c.categoryName, sl.photoData AS locationPhoto,
+        u.userName AS reporterName, u.role AS reporterRole
+      FROM ITEMS i
+      LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
+      LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
+      LEFT JOIN USERS u ON i.userID = u.userID
+      WHERE (i.resolvedAt IS NOT NULL OR i.itemStatus = 'resolved')
+      ORDER BY i.resolvedAt DESC, i.createdAt DESC
+    `);
+
+    res.json(items.map(item => ({ ...item, reportCode: reportCode(item) })));
+  } catch (err) {
+    console.error('ARCHIVE ITEMS ERROR:', err);
+    res.status(500).json({ error: 'Could not fetch archived items.' });
   }
 });
 
@@ -1237,9 +1289,10 @@ app.delete('/api/pickup-locations/:locationID', authenticateAdmin, async (req, r
 /* ================= REGISTER WITH OTP ================= */
 
 app.post('/api/register', async (req, res) => {
-  const { name, email, password, role, responsibilityAgreement } = req.body;
+  const { name, email: submittedEmail, password, role, responsibilityAgreement, firstName, middleInitial, lastName } = req.body;
+  const email = typeof submittedEmail === 'string' ? submittedEmail.trim().toLowerCase() : '';
 
-  const campusEmailPattern = /^[a-zA-Z]+(\.[a-zA-Z]+)+@carsu\.edu\.ph$/;
+  const studentEmailPattern = /^[a-zA-Z]+(\.[a-zA-Z]+)+@carsu\.edu\.ph$/;
 
   if (!name || !email || !password || !role) {
     return res.status(400).json({ error: "All fields are required." });
@@ -1262,10 +1315,28 @@ app.post('/api/register', async (req, res) => {
     });
   }
 
-  if (["Student", "Staff"].includes(role) && !campusEmailPattern.test(email)) {
+  if (role === 'Student' && !studentEmailPattern.test(email)) {
     return res.status(400).json({
       error: "Email must follow firstname.lastname@carsu.edu.ph format."
     });
+  }
+
+  if (role === 'Staff') {
+    const compactNamePart = value => String(value || '')
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z]/gi, '')
+      .toLowerCase();
+    const firstNameLetters = compactNamePart(firstName);
+    const lastNameLetters = compactNamePart(lastName);
+    const initial = String(middleInitial || '').trim().toLowerCase();
+    if (!firstNameLetters || !/^[a-z]$/.test(initial) || !lastNameLetters) {
+      return res.status(400).json({ error: 'Staff registration requires a first name, one middle initial, and a last name.' });
+    }
+    const expectedStaffEmail = `${firstNameLetters[0]}${initial}${lastNameLetters}@carsu.edu.ph`;
+    if (email !== expectedStaffEmail) {
+      return res.status(400).json({ error: 'Staff email must use your first initial, middle initial, and last name with no spaces (for example, rldator@carsu.edu.ph).' });
+    }
   }
 
   try {
@@ -1600,6 +1671,10 @@ app.put('/api/claims/:id/retrieved', authenticateToken, async (req, res) => {
         'UPDATE CLAIMS SET retrievedAt = NOW() WHERE claimID = ? AND userID = ? AND retrievedAt IS NULL',
         [claim.claimID, req.user.userID]
       );
+      await connection.execute(
+        'UPDATE ITEMS SET resolvedAt = COALESCE(resolvedAt, NOW()) WHERE itemID = ?',
+        [claim.itemID]
+      );
       const [admins] = await connection.execute("SELECT userID FROM USERS WHERE LOWER(role) IN ('admin','administrator') AND userStatus = 'active'");
       const message = `The claimant confirmed pickup for claim #${claim.claimID}.`;
       for (const admin of admins) {
@@ -1612,6 +1687,7 @@ app.put('/api/claims/:id/retrieved', authenticateToken, async (req, res) => {
     const [[updatedClaim]] = await connection.execute('SELECT retrievedAt FROM CLAIMS WHERE claimID = ?', [claim.claimID]);
     await connection.commit();
     if (newlyRetrieved) {
+      realtime.emitToAll('items-changed', { reason: 'item-retrieved', itemID: claim.itemID });
       realtime.emitToRole('admin', 'notifications-changed', { reason: 'claim-retrieved', claimID: claim.claimID });
       realtime.emitToRole('admin', 'claims-changed', { reason: 'claim-retrieved', claimID: claim.claimID });
     }

@@ -13,6 +13,10 @@ const ssl = useTLS ? {
 
 const db = mysql.createPool({
   ssl,
+  // Keep MySQL TIMESTAMP values and JavaScript Date values on the same UTC basis.
+  timezone: 'Z',
+  // DATE columns are calendar dates, not instants in time.
+  dateStrings: ['DATE'],
   connectTimeout: Number(process.env.DB_CONNECT_TIMEOUT) || 15000,
   host: process.env.DB_HOST,
   user: process.env.DB_USER,
@@ -26,6 +30,15 @@ const db = mysql.createPool({
   queueLimit: Number(process.env.DB_QUEUE_LIMIT) || 0,
   enableKeepAlive: true,
   keepAliveInitialDelay: 0
+});
+
+// MySQL renders TIMESTAMP columns using the connection's session timezone.
+// Set every pooled connection to UTC so its values decode consistently on
+// servers regardless of their configured local timezone.
+db.on('connection', connection => {
+  connection.query("SET time_zone = '+00:00'", err => {
+    if (err) console.error('Could not set MySQL session time zone to UTC:', err.message);
+  });
 });
 
 module.exports = db;

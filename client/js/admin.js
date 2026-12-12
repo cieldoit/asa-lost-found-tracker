@@ -261,7 +261,7 @@ async function submitLostItem() {
       body: JSON.stringify({
         title,
         description,
-        dateOccured: new Date().toISOString().slice(0, 10),
+        dateOccured: window.asaLocalDateInputValue(),
         itemType: "lost",
         categoryID,
         locationID: null,
@@ -320,7 +320,7 @@ async function submitFoundItem() {
       body: JSON.stringify({
         title,
         description,
-        dateOccured: new Date().toISOString().slice(0, 10),
+        dateOccured: window.asaLocalDateInputValue(),
         itemType: "found",
         finderName, finderContact,
         categoryID,
@@ -368,13 +368,12 @@ async function resolveItem(btn) {
         b.textContent = 'RESOLVED'; b.classList.remove('badge-pending'); b.classList.add('badge-claimed');
       }
     });
-    card.dataset.itemStatus = 'claimed';
-    card.dataset.status = 'claimed';
+    card.dataset.itemStatus = 'resolved';
+    card.dataset.resolvedAt = new Date().toISOString();
     btn.textContent = 'Resolved'; btn.style.opacity = '0.5';
-    const statResolved = document.getElementById('statResolved');
-    if (statResolved) statResolved.textContent = parseInt(statResolved.textContent || 0) + 1;
+    await Promise.all([loadAdminItems(), loadAdminStats()]);
     showToast('success', 'Resolved', `"${title}" marked as resolved.`);
-    showAdminFeedbackQr({ itemID: card.dataset.itemId, itemType: card.dataset.type, title, itemStatus: 'claimed', reportCode: card.dataset.reportCode });
+    showAdminFeedbackQr({ itemID: card.dataset.itemId, itemType: card.dataset.type, title, itemStatus: 'resolved', reportCode: card.dataset.reportCode });
     if (typeof loadAdminNotifications === 'function') await loadAdminNotifications();
     return true;
   } catch (err) {
@@ -784,7 +783,8 @@ async function resolveFromModal() {
       return res.json();
     });
 
-    currentAdminModalItem.itemStatus = 'claimed';
+    currentAdminModalItem.itemStatus = 'resolved';
+    currentAdminModalItem.resolvedAt = currentAdminModalItem.resolvedAt || new Date().toISOString();
     document.getElementById('modalStatusBadge').textContent = 'RESOLVED';
     document.getElementById('modalStatusBadge').classList.remove('badge-pending');
     document.getElementById('modalStatusBadge').classList.add('badge-claimed');
@@ -963,7 +963,7 @@ function updateBuildingThumbnails() {
   });
 }
 function syncAdminPageUrl(page) {
-  const hashPages = new Set(['lost', 'found', 'my-posts', 'claims', 'users', 'appeals', 'chat', 'issue-reports']);
+  const hashPages = new Set(['lost', 'found', 'archive', 'my-posts', 'claims', 'users', 'appeals', 'chat', 'issue-reports']);
   const target = hashPages.has(page) ? `/admin#${page}` : '/admin';
   if (window.location.pathname + window.location.hash !== target) {
     window.history.replaceState({}, '', target);
@@ -1053,6 +1053,14 @@ function addAdminManagementNav(header) {
     (header.querySelector('#amnav-chat') || header.querySelector('#amnav-claims') || header.querySelector('#amnav-found'))
       ?.insertAdjacentHTML('afterend', adminNavButton('issue-reports', 'fa-solid fa-bug', 'Issue Reports', true));
   }
+  if (!header.querySelector('#anav-archive') && mainNav) {
+    (header.querySelector('#anav-issue-reports') || header.querySelector('#anav-found'))
+      ?.insertAdjacentHTML('afterend', adminNavButton('archive', 'fa-solid fa-box-archive', 'Archive'));
+  }
+  if (!header.querySelector('#amnav-archive') && mobileNav) {
+    (header.querySelector('#amnav-issue-reports') || header.querySelector('#amnav-found'))
+      ?.insertAdjacentHTML('afterend', adminNavButton('archive', 'fa-solid fa-box-archive', 'Archive', true));
+  }
   refreshAdminChatUnread();
 }
 
@@ -1078,7 +1086,7 @@ function escapeHtml(value) {
 }
 function formatNotifDate(value) {
   const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : "";
+  return date && !Number.isNaN(date.getTime()) ? window.asaFormatDateTime(date) : "";
 }
 function splitFullName(name) {
   const parts = String(name || "").trim().split(/\s+/).filter(Boolean);
@@ -1172,7 +1180,7 @@ async function ensureAdminSession() {
 class AdminHeader extends HTMLElement {
   connectedCallback() { this.render(); this.initListeners(); }
   render() {
-    this.innerHTML = `<div><header class="home-header"><a class="logo-link" href="/" aria-label="ASA home"><img src="/ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo"></a><nav class="main-nav"><button class="nav-item active" id="anav-dashboard" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><button class="nav-item" id="anav-lost" onclick="showPage('lost')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="nav-item" id="anav-found" onclick="showPage('found')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button></nav><div class="header-right"><div class="notif-container"><button class="notif-btn" id="headerNotifBtn" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><div class="notif-badge-dot hidden" id="headerNotifDot">1</div></button><div class="notif-dropdown" id="headerNotifDropdown"><div class="notif-panel-header"><h3>Notifications</h3><span class="mark-read" id="headerMarkRead">Mark all as read</span></div><div class="notif-list" id="headerNotifList"><div class="notif-item unread"><div class="notif-icon-box admin-bg"><i class="fa-solid fa-shield-halved"></i></div><div class="notif-text"><p><strong>Admin!</strong> Full control over listings.</p><span class="notif-time">Just now</span></div><div class="status-dot"></div></div></div><div class="notif-panel-footer"><button type="button" id="headerSeeAllNotif">See all notifications</button></div></div></div><div class="profile-wrap"><button class="profile-btn" id="headerProfileBtn"><div class="profile-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><span class="profile-name" id="headerProfileName">CCIS Admin</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></button><div class="dropdown-content" id="headerProfileDropdown"><div class="user-info"><div class="pd-name" id="headerDropName">CCIS Admin</div><div class="pd-role">Administrator</div></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><a href="/dashboard" class="dropdown-item" onclick="closeAllDropdowns();"><i class="fa-solid fa-chart-line" style="width:16px;color:var(--text-muted)"></i> Dashboard</a><button class="dropdown-item" onclick="showPage('settings');closeAllDropdowns();"><i class="fa-solid fa-gear" style="width:16px;color:var(--text-muted)"></i> Settings</button><a href="/login/login.html" class="dropdown-item logout-item" onclick="window.Auth?.logout?.(); return false;"><i class="fa-solid fa-right-from-bracket" style="width:16px"></i> Log Out</a></div></div><button class="mobile-nav-toggle" onclick="toggleMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button></div></header><div class="mobile-nav" id="mobileNav"><button class="mnav-item active" id="amnav-dashboard" onclick="showPage('dashboard');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><a class="mnav-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><button class="mnav-item" id="amnav-lost" onclick="showPage('lost');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="mnav-item" id="amnav-found" onclick="showPage('found');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button><button class="mnav-item" onclick="showPage('settings');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/></svg>Settings</button></div></div>`;
+    this.innerHTML = `<div><header class="home-header"><a class="logo-link" href="/" aria-label="ASA home"><img src="/ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo"></a><nav class="main-nav"><button class="nav-item active" id="anav-dashboard" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><button class="nav-item" id="anav-lost" onclick="showPage('lost')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="nav-item" id="anav-found" onclick="showPage('found')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button></nav><div class="header-right"><div class="notif-container"><button class="notif-btn" id="headerNotifBtn" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><div class="notif-badge-dot hidden" id="headerNotifDot">1</div></button><div class="notif-dropdown" id="headerNotifDropdown"><div class="notif-panel-header"><h3>Notifications</h3><span class="mark-read" id="headerMarkRead">Mark all as read</span></div><div class="notif-list" id="headerNotifList"><div class="notif-item unread"><div class="notif-icon-box admin-bg"><i class="fa-solid fa-shield-halved"></i></div><div class="notif-text"><p><strong>Admin!</strong> Full control over listings.</p><span class="notif-time">Just now</span></div><div class="status-dot"></div></div></div><div class="notif-panel-footer"><button type="button" id="headerSeeAllNotif">See all notifications</button></div></div></div><div class="profile-wrap"><button class="profile-btn" id="headerProfileBtn"><div class="profile-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><span class="profile-name" id="headerProfileName">CCIS Admin</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></button><div class="dropdown-content" id="headerProfileDropdown"><div class="user-info"><div class="pd-name" id="headerDropName">CCIS Admin</div><div class="pd-role">Administrator</div></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><a href="/dashboard" class="dropdown-item" onclick="closeAllDropdowns();"><i class="fa-solid fa-chart-line" style="width:16px;color:var(--text-muted)"></i> Dashboard</a><button class="dropdown-item" onclick="showPage('settings');closeAllDropdowns();"><i class="fa-solid fa-gear" style="width:16px;color:var(--text-muted)"></i> Settings</button><a href="/login/login.html" class="dropdown-item logout-item" onclick="window.Auth?.logout?.(); return false;"><i class="fa-solid fa-right-from-bracket" style="width:16px"></i> Log Out</a></div></div><button class="mobile-nav-toggle" onclick="toggleMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button></div></header><div class="mobile-nav" id="mobileNav"><button class="mnav-item active" id="amnav-dashboard" onclick="showPage('dashboard');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><a class="mnav-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><button class="mnav-item" id="amnav-lost" onclick="showPage('lost');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="mnav-item" id="amnav-found" onclick="showPage('found');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button><button class="mnav-item" onclick="showPage('settings');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/></svg>Settings</button></div></div>`;
   }
 
 initListeners() {
@@ -1234,7 +1242,7 @@ initListeners() {
     }
   });
 }
-  setActivePage(page) { const navPage = ['post','report-lost','report-found'].includes(page) ? 'dashboard' : page; ['dashboard','lost','found','my-posts','claims','users','appeals','chat','issue-reports'].forEach(p=>{ this.querySelector(`#anav-${p}`)?.classList.remove('active'); this.querySelector(`#amnav-${p}`)?.classList.remove('active'); }); this.querySelector(`#anav-${navPage}`)?.classList.add('active'); this.querySelector(`#amnav-${navPage}`)?.classList.add('active'); }
+  setActivePage(page) { const navPage = ['post','report-lost','report-found'].includes(page) ? 'dashboard' : page; ['dashboard','lost','found','archive','my-posts','claims','users','appeals','chat','issue-reports'].forEach(p=>{ this.querySelector(`#anav-${p}`)?.classList.remove('active'); this.querySelector(`#amnav-${p}`)?.classList.remove('active'); }); this.querySelector(`#anav-${navPage}`)?.classList.add('active'); this.querySelector(`#amnav-${navPage}`)?.classList.add('active'); }
   setUsername(name) { const n1=this.querySelector('#headerProfileName'), n2=this.querySelector('#headerDropName'); if(n1) n1.textContent=name; if(n2) n2.textContent=name; }
   renderNotifications(notifs) {
 
@@ -1430,6 +1438,9 @@ async function loadAdminStats() {
 }
 function renderAdminItemsFromData(items, shouldCache = true) {
   const itemList = Array.isArray(items) ? items : [];
+  const isResolved = item => Boolean(item.resolvedAt) || String(item.itemStatus || '').toLowerCase() === 'resolved';
+  const activeItems = itemList.filter(item => !isResolved(item));
+  const archivedItems = itemList.filter(isResolved);
   adminItemsCache = itemList;
   if (shouldCache) {
     try { localStorage.setItem(ADMIN_ITEMS_CACHE_KEY, JSON.stringify(itemList.slice(0, 40))); }
@@ -1446,12 +1457,13 @@ function renderAdminItemsFromData(items, shouldCache = true) {
   if (allGrid) allGrid.innerHTML = '';
   if (recentBox) recentBox.innerHTML = '';
 
-  itemList.forEach(item => {
+  activeItems.forEach(item => {
     allGrid?.appendChild(buildAdminItemCard(item));
     if (item.itemType === 'lost') lostGrid?.appendChild(buildAdminItemCard(item));
     else foundGrid?.appendChild(buildAdminItemCard(item));
     recentBox?.appendChild(buildAdminItemCard(item));
   });
+  window.ASAArchive?.render(archivedItems);
 }
 
 function hydrateAdminItemsFromCache() {
@@ -1690,11 +1702,19 @@ function renderAdminModalActions(item) {
     actionBox.appendChild(reject);
   }
 
-  const resolve = document.createElement('button');
-  resolve.className = 'btn-modal-resolve';
-  resolve.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Mark as Resolved';
-  resolve.onclick = resolveFromModal;
-  actionBox.appendChild(resolve);
+  if (item.resolvedAt || String(item.itemStatus || '').toLowerCase() === 'resolved') {
+    const feedback = document.createElement('button');
+    feedback.className = 'btn-modal-resolve';
+    feedback.innerHTML = '<i class="fa-solid fa-qrcode" aria-hidden="true"></i> Show Feedback QR';
+    feedback.onclick = () => showAdminFeedbackQr(item);
+    actionBox.appendChild(feedback);
+  } else {
+    const resolve = document.createElement('button');
+    resolve.className = 'btn-modal-resolve';
+    resolve.innerHTML = '<i class="fa-solid fa-check" aria-hidden="true"></i> Mark as Resolved';
+    resolve.onclick = resolveFromModal;
+    actionBox.appendChild(resolve);
+  }
 
   const del = document.createElement('button');
   del.className = 'btn-modal-delete';
@@ -1725,7 +1745,7 @@ function buildAdminItemCard(item) {
   const fallbackImage = window.ASAItemPlaceholder?.markup(item.title, categoryName, item.itemType, { fontSize: 42 })
     || `<div style="width:100%;height:100%;background:${isLost ? 'linear-gradient(135deg,#dbeafe,#bfdbfe)' : 'linear-gradient(135deg,#dcfce7,#bbf7d0)'};display:flex;align-items:center;justify-content:center;font-size:42px;"><i class="fa-solid fa-box" aria-hidden="true"></i></div>`;
   const editedRaw = item.editedAt || null;
-  const editedDate = editedRaw && !Number.isNaN(new Date(editedRaw).getTime()) ? new Date(editedRaw).toLocaleString() : "";
+  const editedDate = editedRaw && !Number.isNaN(new Date(editedRaw).getTime()) ? window.asaFormatDateTime(editedRaw) : "";
   card.dataset.reporterName = item.reporterName || 'Unknown';
   card.dataset.reporterRole = item.reporterRole || 'Student';
   card.innerHTML = `
@@ -1857,7 +1877,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   window.addEventListener('focus', loadAdminNotifications);
   window.addEventListener('focus', refreshAdminChatUnread);
   await adminItemsReady;
-  const hashPage = { '#lost': 'lost', '#found': 'found', '#post': 'dashboard', '#claims': 'claims', '#users': 'users', '#appeals': 'appeals', '#chat': 'chat', '#issue-reports': 'issue-reports' }[window.location.hash];
+  const hashPage = { '#lost': 'lost', '#found': 'found', '#archive': 'archive', '#post': 'dashboard', '#claims': 'claims', '#users': 'users', '#appeals': 'appeals', '#chat': 'chat', '#issue-reports': 'issue-reports' }[window.location.hash];
   if (hashPage) showPage(hashPage);
 
   buildTagEditor('catTagsEditor', categories, populateAllSelects);

@@ -98,7 +98,7 @@
           });
           card.appendChild(confirm);
         } else if (claim.retrievedAt) {
-          addText(card, 'p', 'asa-claim-confirmed', 'Pickup confirmed on ' + new Date(claim.retrievedAt).toLocaleDateString());
+          addText(card, 'p', 'asa-claim-confirmed', 'Pickup confirmed on ' + window.asaFormatDate(claim.retrievedAt));
         }
         if (claim.claimStatus === 'approved' && claim.retrievedAt) addText(card, 'p', 'asa-claim-review-placeholder', 'Please ask the administrator to show you the feedback QR code.');
         list.appendChild(card);

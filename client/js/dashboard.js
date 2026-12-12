@@ -854,7 +854,7 @@ function openDashboardItem(itemID) {
 
 function formatLogDate(value) {
   const date = value ? new Date(value) : null;
-  return date && !Number.isNaN(date.getTime()) ? date.toLocaleString() : '';
+  return date && !Number.isNaN(date.getTime()) ? window.asaFormatDateTime(date) : '';
 }
 
 function renderActivityLogs(items, claims, appeals) {
