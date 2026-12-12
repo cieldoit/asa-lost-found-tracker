@@ -47,6 +47,7 @@ async function sendRequest(endpoint, body) {
     const error = new Error(data.error || "Request failed");
     error.code = data.code;
     error.email = data.email;
+    error.verificationEmailState = data.verificationEmailState;
     throw error;
   }
 
@@ -87,7 +88,8 @@ if (loginForm) {
           if (!pendingEmail) throw loginError;
           localStorage.setItem("pendingEmail", pendingEmail);
           sessionStorage.setItem("asa_verification_from_login", "1");
-          window.location.href = "/login/verify-otp.html?source=login";
+          sessionStorage.setItem("asa_verification_email_state", loginError.verificationEmailState || 'failed');
+          window.location.href = "/login/verify-email.html?source=login";
           return;
         }
         const canTryAdminLogin = loginError.code === "ADMIN_LOGIN_REQUIRED";
@@ -147,7 +149,7 @@ if (registerForm) {
       localStorage.setItem("pendingEmail", email);
 
       setTimeout(() => {
-        window.location.href = "/login/verify-otp.html";
+        window.location.href = "/login/verify-email.html?source=signup";
       }, 1500);
 
     } catch (error) {

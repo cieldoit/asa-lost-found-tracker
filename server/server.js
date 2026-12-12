@@ -3,6 +3,7 @@ const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcrypt');
 const jwt = require('jsonwebtoken');
+const crypto = require('crypto');
 const path = require('path');
 require('dotenv').config();
 
@@ -19,6 +20,7 @@ const ASA_EMAIL_FROM = `"ASA" <${process.env.EMAIL_USER}>`;
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
+const EMAIL_VERIFICATION_LINK_EXPIRY_MS = 24 * 60 * 60 * 1000;
 function escapeEmailHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({
     '&': '&amp;',
@@ -29,8 +31,9 @@ function escapeEmailHtml(value) {
   }[ch]));
 }
 
-function buildVerificationEmail({ code, name = 'there', intro = 'Use this code to verify your email address.' }) {
+function buildVerificationEmail({ code, verificationUrl, name = 'there', intro = 'Verify your email address to activate your ASA account.' }) {
   const safeCode = escapeEmailHtml(code);
+  const safeUrl = escapeEmailHtml(verificationUrl);
   const safeName = escapeEmailHtml(name);
   const safeIntro = escapeEmailHtml(intro);
 
@@ -52,11 +55,16 @@ function buildVerificationEmail({ code, name = 'there', intro = 'Use this code t
               <td style="padding:30px 28px;">
                 <p style="margin:0 0 12px;font-size:15px;line-height:1.7;color:#2f3b2d;">Hi ${safeName},</p>
                 <p style="margin:0 0 24px;font-size:15px;line-height:1.7;color:#2f3b2d;">${safeIntro}</p>
-                <div style="background:#f8faf5;border:1px solid #e1eadf;border-radius:16px;padding:22px;text-align:center;margin:0 0 24px;">
-                  <div style="font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#66735f;font-weight:700;margin-bottom:10px;">Your verification code</div>
+                <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:#4b5b45;">Choose either verification method:</p>
+                <div style="text-align:center;margin:0 0 24px;">
+                  <a href="${safeUrl}" style="display:inline-block;background:#1a5c2a;color:#ffffff;text-decoration:none;font-weight:700;padding:14px 24px;border-radius:10px;">Verify my email</a>
+                </div>
+                <p style="margin:0 0 10px;font-size:14px;line-height:1.7;color:#4b5b45;">Or enter this code on the ASA verification page:</p>
+                <div style="background:#f8faf5;border:1px solid #e1eadf;border-radius:16px;padding:22px;text-align:center;margin:0 0 20px;">
+                  <div style="font-size:12px;letter-spacing:0.14em;text-transform:uppercase;color:#66735f;font-weight:700;margin-bottom:10px;">6-digit verification code</div>
                   <div style="font-size:36px;line-height:1;letter-spacing:0.22em;font-weight:800;color:#1a5c2a;">${safeCode}</div>
                 </div>
-                <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:#4b5b45;">This code expires in <strong>10 minutes</strong>. For your security, do not share it with anyone.</p>
+                <p style="margin:0 0 18px;font-size:14px;line-height:1.7;color:#4b5b45;">The link expires in <strong>24 hours</strong>; the code expires in <strong>10 minutes</strong>. For your security, do not share either one.</p>
                 <p style="margin:0;font-size:13px;line-height:1.7;color:#6b7667;">If you did not create an ASA account, you can safely ignore this email.</p>
               </td>
             </tr>
@@ -72,6 +80,59 @@ function buildVerificationEmail({ code, name = 'there', intro = 'Use this code t
     </table>
   </body>
 </html>`;
+}
+
+async function sendVerificationEmail({ email, name = 'there', intro, enforceCooldown = true }) {
+  const [existingLinks] = await db.execute(
+    'SELECT createdAt FROM EMAIL_VERIFICATION_LINKS WHERE email = ? LIMIT 1',
+    [email]
+  );
+  if (enforceCooldown && existingLinks.length && existingLinks[0].createdAt) {
+    const elapsedMs = Date.now() - new Date(existingLinks[0].createdAt).getTime();
+    if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
+      const retryAfterSeconds = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000);
+      return { sent: false, retryAfterSeconds };
+    }
+  }
+
+  const token = jwt.sign(
+    { purpose: 'asa-email-verification', email },
+    process.env.JWT_SECRET,
+    { expiresIn: '24h', issuer: 'asa-lost-and-found' }
+  );
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  const code = crypto.randomInt(100000, 1000000).toString();
+  const linkExpiresAt = new Date(Date.now() + EMAIL_VERIFICATION_LINK_EXPIRY_MS);
+  const codeExpiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
+  const verificationUrl = new URL('/login/verify-email.html', process.env.FRONTEND_URL || 'http://localhost:5000');
+  verificationUrl.hash = `token=${encodeURIComponent(token)}`;
+
+  try {
+    await db.execute(`
+      INSERT INTO EMAIL_VERIFICATION_LINKS (email, tokenHash, expiresAt, createdAt)
+      VALUES (?, ?, ?, UTC_TIMESTAMP())
+      ON DUPLICATE KEY UPDATE tokenHash = VALUES(tokenHash), expiresAt = VALUES(expiresAt), createdAt = UTC_TIMESTAMP()
+    `, [email, tokenHash, linkExpiresAt]);
+    await db.execute('DELETE FROM OTP_VERIFICATIONS WHERE email = ?', [email]);
+    await db.execute(`
+      INSERT INTO OTP_VERIFICATIONS (email, otpCode, expiresAt)
+      VALUES (?, ?, ?)
+    `, [email, code, codeExpiresAt]);
+
+    await transporter.sendMail({
+      from: ASA_EMAIL_FROM,
+      to: email,
+      subject: 'Verify your ASA account',
+      text: `Hi ${name}, ${intro || 'Verify your ASA account.'}\n\nOpen this link to verify your email (expires in 24 hours): ${verificationUrl}\n\nOr enter this 6-digit code on the verification page (expires in 10 minutes): ${code}\n\nIf you did not create an ASA account, you can ignore this email.`,
+      html: buildVerificationEmail({ code, verificationUrl: verificationUrl.toString(), name, intro })
+    });
+  } catch (error) {
+    await db.execute('DELETE FROM EMAIL_VERIFICATION_LINKS WHERE email = ? AND tokenHash = ?', [email, tokenHash]).catch(() => {});
+    await db.execute('DELETE FROM OTP_VERIFICATIONS WHERE email = ?', [email]).catch(() => {});
+    throw error;
+  }
+
+  return { sent: true };
 }
 
 app.use(cors({
@@ -387,6 +448,17 @@ async function ensureLocationSeedMarkersTable() {
   `);
 }
 
+async function ensureEmailVerificationLinksTable() {
+  await db.execute(`
+    CREATE TABLE IF NOT EXISTS EMAIL_VERIFICATION_LINKS (
+      email VARCHAR(100) NOT NULL PRIMARY KEY,
+      tokenHash CHAR(64) NOT NULL,
+      expiresAt TIMESTAMP NOT NULL,
+      createdAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+    )
+  `);
+}
+
 async function seedLocationListOnce(seedKey, names, isPickupLocation) {
   const [markers] = await db.execute(
     'SELECT seedKey FROM ASA_LOCATION_SEED_MARKERS WHERE seedKey = ? LIMIT 1',
@@ -440,6 +512,7 @@ async function ensureDatabaseColumns() {
   await ensureFoundRetentionColumn();
   await ensureItemResolvedAtColumn();
   await ensureLocationSeedMarkersTable();
+  await ensureEmailVerificationLinksTable();
   await seedLocationListOnce('campus-last-seen-locations-v1', DEFAULT_LAST_SEEN_LOCATIONS, false);
   await seedLocationListOnce('asa-pickup-locations-v1', DEFAULT_PICKUP_LOCATIONS, true);
 }
@@ -582,10 +655,22 @@ const match = await bcrypt.compare(password, user.password);
 /* ================= USER STATUS CHECK ================= */
 
 if (!isAdminRole(user.role) && user.userStatus === "pending") {
+  let verificationEmailState = 'failed';
+  try {
+    const verification = await sendVerificationEmail({
+      email: user.email,
+      name: user.userName || 'there',
+      intro: 'Your ASA account is waiting for email verification. Use the link or the 6-digit code below to activate it.'
+    });
+    verificationEmailState = verification.sent ? 'sent' : 'recently-sent';
+  } catch (verificationError) {
+    console.warn('Could not send login verification email:', verificationError.message);
+  }
   return res.status(403).json({
-    error: "Your account is registered but still needs email verification.",
+    error: "Your account is registered but still needs email verification. Check your email for a verification link or code.",
     code: "EMAIL_NOT_VERIFIED",
-    email: user.email
+    email: user.email,
+    verificationEmailState
   });
 }
 
@@ -1355,34 +1440,21 @@ app.post('/api/register', async (req, res) => {
     }
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-
-    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
 
     await db.execute(`
       INSERT INTO USERS (userName, email, password, role, userStatus, responsibilityAgreedAt)
       VALUES (?, ?, ?, ?, 'pending', NOW())
     `, [userName, email, hashedPassword, role]);
 
-    await db.execute(`
-      INSERT INTO OTP_VERIFICATIONS (email, otpCode, expiresAt)
-      VALUES (?, ?, ?)
-    `, [email, otp, expiresAt]);
-
-    await transporter.sendMail({
-      from: ASA_EMAIL_FROM,
-      to: email,
-      subject: "ASA Email Verification Code",
-      text: `Hi ${name}, your ASA username is ${userName}. Your verification code is ${otp}. This code expires in 10 minutes.`,
-      html: buildVerificationEmail({
-        code: otp,
-        name,
-        intro: `Welcome to ASA. Your username is ${userName}. Use this code to verify your email address and activate your lost and found account.`
-      })
+    await sendVerificationEmail({
+      email,
+      name,
+      intro: `Welcome to ASA. Your username is ${userName}. Use either the verification link or the 6-digit code to activate your lost and found account.`,
+      enforceCooldown: false
     });
 
     res.status(201).json({
-      message: "Account created. Please verify your email.",
+      message: "Account created. Check your email for a verification link and code.",
       email,
       userName
     });
@@ -1393,6 +1465,117 @@ app.post('/api/register', async (req, res) => {
       error: "Registration failed.",
       details: err.message
     });
+  }
+});
+
+
+/* ================= VERIFY EMAIL LINK ================= */
+
+app.post('/api/verify-email', async (req, res) => {
+  const token = typeof req.body.token === 'string' ? req.body.token : '';
+  if (!token) return res.status(400).json({ error: 'Verification link is missing.' });
+
+  let claims;
+  try {
+    claims = jwt.verify(token, process.env.JWT_SECRET, { issuer: 'asa-lost-and-found' });
+  } catch {
+    return res.status(400).json({ error: 'This verification link is invalid or expired. Request a new link or use the code in your email.' });
+  }
+  if (claims.purpose !== 'asa-email-verification' || typeof claims.email !== 'string') {
+    return res.status(400).json({ error: 'This verification link is invalid or expired. Request a new link or use the code in your email.' });
+  }
+
+  const email = claims.email.toLowerCase();
+  const tokenHash = crypto.createHash('sha256').update(token).digest('hex');
+  let connection;
+  try {
+    connection = await db.getConnection();
+    await connection.beginTransaction();
+    const [users] = await connection.execute(
+      'SELECT userID, role, userStatus FROM USERS WHERE LOWER(email) = LOWER(?) LIMIT 1 FOR UPDATE',
+      [email]
+    );
+    if (!users.length) {
+      await connection.rollback();
+      return res.status(400).json({ error: 'This verification link is invalid or expired. Request a new link or use the code in your email.' });
+    }
+
+    const user = users[0];
+    if (isAdminRole(user.role)) {
+      await connection.rollback();
+      return res.status(400).json({ error: 'Administrator accounts do not use email verification.' });
+    }
+    if (user.userStatus === 'active') {
+      await connection.commit();
+      return res.json({ message: 'This email is already verified. You can log in.' });
+    }
+    if (user.userStatus === 'suspended') {
+      await connection.rollback();
+      return res.status(403).json({ error: 'This account is suspended. Contact an administrator for help.' });
+    }
+
+    const [links] = await connection.execute(
+      `SELECT tokenHash FROM EMAIL_VERIFICATION_LINKS
+       WHERE email = ? AND expiresAt > UTC_TIMESTAMP() FOR UPDATE`,
+      [email]
+    );
+    if (!links.length) {
+      await connection.rollback();
+      return res.status(400).json({ error: 'This verification link is invalid or expired. Request a new link or use the code in your email.' });
+    }
+    const storedHash = Buffer.from(String(links[0].tokenHash), 'hex');
+    const providedHash = Buffer.from(tokenHash, 'hex');
+    if (storedHash.length !== providedHash.length || !crypto.timingSafeEqual(storedHash, providedHash)) {
+      await connection.rollback();
+      return res.status(400).json({ error: 'This verification link is invalid or expired. Request a new link or use the code in your email.' });
+    }
+
+    await connection.execute("UPDATE USERS SET userStatus = 'active' WHERE userID = ?", [user.userID]);
+    await connection.execute('DELETE FROM EMAIL_VERIFICATION_LINKS WHERE email = ?', [email]);
+    await connection.execute('DELETE FROM OTP_VERIFICATIONS WHERE email = ?', [email]);
+    await connection.commit();
+    res.json({ message: 'Email verified successfully. You can now log in.' });
+  } catch (error) {
+    if (connection) await connection.rollback().catch(() => {});
+    console.error('VERIFY EMAIL LINK ERROR:', error);
+    res.status(500).json({ error: 'Could not verify this link. Please try the code or request another email.' });
+  } finally {
+    connection?.release();
+  }
+});
+
+
+/* ================= RESEND VERIFICATION EMAIL ================= */
+
+app.post('/api/resend-verification', async (req, res) => {
+  const email = typeof req.body.email === 'string' ? req.body.email.trim().toLowerCase() : '';
+  if (!email) return res.status(400).json({ error: 'Enter the email address for the account.' });
+
+  const genericMessage = 'If this email belongs to an account awaiting verification, a new link and code have been sent.';
+  try {
+    const [users] = await db.execute(
+      'SELECT email, userName, role, userStatus FROM USERS WHERE LOWER(email) = LOWER(?) LIMIT 1',
+      [email]
+    );
+    if (!users.length || isAdminRole(users[0].role) || users[0].userStatus !== 'pending') {
+      return res.json({ message: genericMessage });
+    }
+
+    const result = await sendVerificationEmail({
+      email: users[0].email,
+      name: users[0].userName || 'there',
+      intro: 'Use either the verification link or the 6-digit code below to activate your ASA account.'
+    });
+    if (!result.sent) {
+      return res.status(429).json({
+        error: `Please wait ${result.retryAfterSeconds} seconds before requesting another verification email.`,
+        retryAfterSeconds: result.retryAfterSeconds
+      });
+    }
+    res.json({ message: genericMessage });
+  } catch (error) {
+    console.error('RESEND VERIFICATION EMAIL ERROR:', error);
+    res.status(500).json({ error: 'Could not send a verification email. Please try again later.' });
   }
 });
 
@@ -1419,7 +1602,7 @@ app.post('/api/verify-otp', async (req, res) => {
     const user = users[0];
 
     if (user.userStatus === "active") {
-      return res.status(400).json({ error: "Account already verified." });
+      return res.json({ message: "Email is already verified. You can log in." });
     }
 
     const [otps] = await db.execute(`
@@ -1460,6 +1643,11 @@ app.post('/api/verify-otp', async (req, res) => {
 
     await db.execute(
       "DELETE FROM OTP_VERIFICATIONS WHERE email = ?",
+      [email]
+    );
+
+    await db.execute(
+      "DELETE FROM EMAIL_VERIFICATION_LINKS WHERE email = ?",
       [email]
     );
 

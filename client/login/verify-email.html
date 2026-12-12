@@ -1,0 +1,187 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="referrer" content="no-referrer">
+  <title>Verify your email | ASA</title>
+  <link rel="icon" type="image/png" sizes="any" href="/ASA_logo/logo-asa-top.png?v=2">
+  <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css">
+  <style>
+    * { box-sizing: border-box; }
+    body { min-height: 100vh; margin: 0; padding: 28px 16px; display: grid; place-items: center; background: #f3f6f3; color: #182033; font-family: Poppins, "Segoe UI", Arial, sans-serif; }
+    .card { width: min(100%, 520px); padding: clamp(24px, 6vw, 42px); border: 1px solid #e0e7e3; border-top: 7px solid #195d2c; border-radius: 24px; background: #fff; box-shadow: 0 18px 50px #20312616; }
+    .icon { width: 58px; height: 58px; display: grid; place-items: center; margin-bottom: 20px; border-radius: 18px; background: #e8f4eb; color: #195d2c; font-size: 24px; }
+    h1 { margin: 0 0 10px; font-size: clamp(25px, 6vw, 32px); line-height: 1.2; }
+    .intro { margin: 0 0 20px; color: #647287; font-size: 15px; line-height: 1.65; overflow-wrap: anywhere; }
+    .status { margin: 0 0 20px; padding: 14px 16px; border: 1px solid #d8e6d7; border-radius: 13px; background: #f1f8ef; color: #28452d; font-size: 14px; line-height: 1.55; }
+    .status[hidden] { display: none; }
+    .status.error { border-color: #f2c7c1; background: #fff2f0; color: #a32920; }
+    .status.success { border-color: #b8dfc3; background: #eaf7ee; color: #145b2b; }
+    .method { margin-top: 20px; padding: 20px; border: 1px solid #e1e8e3; border-radius: 16px; background: #fcfdfb; }
+    h2 { margin: 0 0 6px; font-size: 17px; }
+    .method p { margin: 0 0 14px; color: #687588; font-size: 13px; line-height: 1.5; }
+    label { display: block; margin-bottom: 8px; color: #27352b; font-size: 14px; font-weight: 700; }
+    input { width: 100%; min-height: 48px; padding: 11px 13px; border: 1px solid #cdd7d1; border-radius: 10px; background: white; color: #182033; font: inherit; font-size: 15px; }
+    input:focus { outline: 3px solid #e1f0df; border-color: #195d2c; }
+    button, .back-link { width: 100%; min-height: 48px; display: inline-flex; align-items: center; justify-content: center; gap: 9px; margin-top: 13px; padding: 11px 16px; border: 0; border-radius: 10px; background: #195d2c; color: #fff; font: inherit; font-size: 15px; font-weight: 700; text-decoration: none; cursor: pointer; }
+    button:hover, .back-link:hover { background: #124922; }
+    button:focus-visible, .back-link:focus-visible { outline: 3px solid #f7d51d; outline-offset: 3px; }
+    button:disabled { opacity: .65; cursor: wait; }
+    .divider { display: flex; align-items: center; gap: 12px; margin: 20px 0 0; color: #879187; font-size: 12px; font-weight: 700; text-transform: uppercase; letter-spacing: .08em; }
+    .divider::before, .divider::after { content: ""; height: 1px; flex: 1; background: #e3e9e4; }
+    .back-link { margin-top: 20px; border: 1px solid #cbdccc; background: #f6faf5; color: #195d2c; }
+    .back-link:hover { border-color: #195d2c; background: #eaf4e9; }
+    @media (max-width: 420px) { .card { border-radius: 18px; } .method { padding: 16px; } }
+  </style>
+</head>
+<body>
+  <main class="card">
+    <div class="icon" aria-hidden="true"><i class="fa-regular fa-envelope"></i></div>
+    <h1>Verify your email</h1>
+    <p class="intro" id="intro">Choose either method from the verification email: click its link or enter its 6-digit code below.</p>
+    <p class="status" id="status" role="status" aria-live="polite" hidden></p>
+
+    <form class="method" id="codeForm">
+      <h2>Use your verification code</h2>
+      <p>Enter the 6-digit code from your ASA email. The code expires after 10 minutes. If the account email below is blank, enter it in the resend section too.</p>
+      <label for="verificationCode">Verification code</label>
+      <input id="verificationCode" name="verificationCode" type="text" inputmode="numeric" autocomplete="one-time-code" pattern="[0-9]{6}" maxlength="6" placeholder="000000" required>
+      <button type="submit" id="verifyCodeButton"><i class="fa-solid fa-check" aria-hidden="true"></i> Verify with code</button>
+    </form>
+
+    <div class="divider" aria-hidden="true">Need a new email?</div>
+    <form class="method" id="resendForm">
+      <h2>Resend link and code</h2>
+      <p>We’ll send both verification options to the account email address.</p>
+      <label for="verificationEmail">Account email</label>
+      <input id="verificationEmail" name="email" type="email" autocomplete="email" maxlength="100" required placeholder="name@carsu.edu.ph">
+      <button type="submit" id="resendButton"><i class="fa-solid fa-paper-plane" aria-hidden="true"></i> Resend verification email</button>
+    </form>
+
+    <a class="back-link" href="/login/login.html">Back to login</a>
+  </main>
+
+  <script>
+    const API = window.ASA_API_BASE || `${window.location.origin}/api`;
+    const params = new URLSearchParams(location.search);
+    const emailInput = document.getElementById('verificationEmail');
+    const codeForm = document.getElementById('codeForm');
+    const resendForm = document.getElementById('resendForm');
+    const statusMessage = document.getElementById('status');
+    const pendingEmail = localStorage.getItem('pendingEmail') || '';
+    if (pendingEmail) emailInput.value = pendingEmail;
+
+    function showStatus(message, type = '') {
+      statusMessage.textContent = message;
+      statusMessage.className = `status ${type}`.trim();
+      statusMessage.hidden = false;
+    }
+
+    function markVerified(message) {
+      showStatus(message, 'success');
+      codeForm.hidden = true;
+      resendForm.hidden = true;
+      document.querySelector('.divider').hidden = true;
+      localStorage.removeItem('pendingEmail');
+      sessionStorage.removeItem('asa_verification_from_login');
+      sessionStorage.removeItem('asa_verification_email_state');
+    }
+
+    const source = params.get('source');
+    if (source === 'signup') {
+      const target = pendingEmail ? ` to ${pendingEmail}` : '';
+      showStatus(`We sent a verification email${target}. You can click its link or enter the code here. Check your inbox and spam folder.`, '');
+    } else if (source === 'login') {
+      const emailState = sessionStorage.getItem('asa_verification_email_state');
+      const loginNotice = emailState === 'sent'
+        ? 'Your account is awaiting verification. We just sent an email with a verification link and code. Check your inbox and spam folder.'
+        : emailState === 'recently-sent'
+          ? 'Your account is awaiting verification. A verification email was sent recently. Check your inbox and spam folder, or request a new link and code below when the resend timer allows.'
+          : 'Your account is awaiting verification. We could not send the email automatically. Request a new verification link and code below.';
+      showStatus(loginNotice, emailState === 'failed' ? 'error' : '');
+      sessionStorage.removeItem('asa_verification_email_state');
+    } else if (pendingEmail) {
+      showStatus(`Use the verification link or code sent to ${pendingEmail}.`, '');
+    }
+
+    const linkToken = new URLSearchParams(location.hash.slice(1)).get('token');
+    if (linkToken) {
+      history.replaceState(null, '', location.pathname + location.search);
+      codeForm.hidden = true;
+      resendForm.hidden = true;
+      document.querySelector('.divider').hidden = true;
+      showStatus('Checking your verification link…');
+      fetch(`${API}/verify-email`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ token: linkToken })
+      }).then(async response => {
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'This link could not be verified.');
+        markVerified(data.message || 'Email verified successfully. You can now log in.');
+      }).catch(error => {
+        showStatus(error.message || 'This link could not be verified. Enter the code from your email or request a new one.', 'error');
+        codeForm.hidden = false;
+        resendForm.hidden = false;
+        document.querySelector('.divider').hidden = false;
+      });
+    }
+
+    document.getElementById('verificationCode').addEventListener('input', event => {
+      event.target.value = event.target.value.replace(/\D/g, '').slice(0, 6);
+    });
+
+    codeForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const email = emailInput.value.trim().toLowerCase() || pendingEmail;
+      const code = document.getElementById('verificationCode').value.trim();
+      if (!email) {
+        showStatus('Enter your account email in the resend section so we can verify the code.', 'error');
+        return;
+      }
+      if (!/^[0-9]{6}$/.test(code)) {
+        showStatus('Enter the full 6-digit code from your email.', 'error');
+        return;
+      }
+      const button = document.getElementById('verifyCodeButton');
+      button.disabled = true;
+      try {
+        const response = await fetch(`${API}/verify-otp`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email, otpCode: code })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'The code could not be verified.');
+        markVerified(data.message || 'Email verified successfully. You can now log in.');
+      } catch (error) {
+        showStatus(error.message || 'The code could not be verified.', 'error');
+      } finally {
+        button.disabled = false;
+      }
+    });
+
+    resendForm.addEventListener('submit', async event => {
+      event.preventDefault();
+      const button = document.getElementById('resendButton');
+      button.disabled = true;
+      try {
+        const response = await fetch(`${API}/resend-verification`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ email: emailInput.value.trim().toLowerCase() })
+        });
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not resend the verification email.');
+        localStorage.setItem('pendingEmail', emailInput.value.trim().toLowerCase());
+        showStatus(data.message || 'If this account needs verification, a new link and code have been sent. Check your inbox and spam folder.');
+      } catch (error) {
+        showStatus(error.message || 'Could not resend the verification email.', 'error');
+      } finally {
+        button.disabled = false;
+      }
+    });
+  </script>
+</body>
+</html>
