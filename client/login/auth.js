@@ -46,6 +46,7 @@ async function sendRequest(endpoint, body) {
   if (!response.ok) {
     const error = new Error(data.error || "Request failed");
     error.code = data.code;
+    error.email = data.email;
     throw error;
   }
 
@@ -81,6 +82,14 @@ if (loginForm) {
       try {
         data = await sendRequest("/login", { identifier, password });
       } catch (loginError) {
+        if (loginError.code === "EMAIL_NOT_VERIFIED") {
+          const pendingEmail = loginError.email || (identifier.includes("@") ? identifier : "");
+          if (!pendingEmail) throw loginError;
+          localStorage.setItem("pendingEmail", pendingEmail);
+          sessionStorage.setItem("asa_verification_from_login", "1");
+          window.location.href = "/login/verify-otp.html?source=login";
+          return;
+        }
         const canTryAdminLogin = loginError.code === "ADMIN_LOGIN_REQUIRED";
         if (!canTryAdminLogin) throw loginError;
         data = await sendRequest("/admin/login", { managedBy: identifier, password });

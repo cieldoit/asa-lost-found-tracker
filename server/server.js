@@ -571,11 +571,21 @@ app.post('/api/login', async (req, res) => {
 const user = users[0];
 const role = isAdminRole(user.role) ? "Admin" : user.role;
 
+const match = await bcrypt.compare(password, user.password);
+
+    if (!match)
+      return res.status(401).json({
+        error: "Invalid credentials",
+        ...(isAdminRole(user.role) && isAdminLoginAlias(identifier) ? { code: "ADMIN_LOGIN_REQUIRED" } : {})
+      });
+
 /* ================= USER STATUS CHECK ================= */
 
 if (!isAdminRole(user.role) && user.userStatus === "pending") {
   return res.status(403).json({
-    error: "Please verify your email first."
+    error: "Your account is registered but still needs email verification.",
+    code: "EMAIL_NOT_VERIFIED",
+    email: user.email
   });
 }
 
@@ -584,14 +594,6 @@ if (user.userStatus === "suspended") {
     error: "Your account has been suspended."
   });
 }
-
-const match = await bcrypt.compare(password, user.password);
-
-    if (!match)
-      return res.status(401).json({
-        error: "Invalid credentials",
-        ...(isAdminRole(user.role) && isAdminLoginAlias(identifier) ? { code: "ADMIN_LOGIN_REQUIRED" } : {})
-      });
 
     if (String(user.role || '').trim().toLowerCase() === 'visitor') {
       return res.status(403).json({ error: 'Visitor accounts are no longer supported. Please contact an administrator for help.', code: 'VISITOR_DISABLED' });
