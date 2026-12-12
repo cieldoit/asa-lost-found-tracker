@@ -884,19 +884,9 @@
       );
 
       registeredEmail = email;
-
-      document.getElementById('step1-container').style.display = 'none';
-
-      document.getElementById('step2-container').style.display = 'block';
-
-      document.getElementById('otp-input').value = '';
-
-      startResendCooldown();
-
-      showToast(
-        'OTP sent successfully!',
-        'success'
-      );
+      localStorage.setItem('pendingEmail', email);
+      showToast('Verification link and code sent. Check your inbox and spam folder.', 'success');
+      window.location.href = '/login/verify-email.html?source=signup';
 
     } catch (err) {
 
