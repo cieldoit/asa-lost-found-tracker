@@ -46,6 +46,8 @@ async function sendRequest(endpoint, body) {
   if (!response.ok) {
     const error = new Error(data.error || "Request failed");
     error.code = data.code;
+    error.email = data.email;
+    error.verificationEmailState = data.verificationEmailState;
     throw error;
   }
 
@@ -81,6 +83,15 @@ if (loginForm) {
       try {
         data = await sendRequest("/login", { identifier, password });
       } catch (loginError) {
+        if (loginError.code === "EMAIL_NOT_VERIFIED") {
+          const pendingEmail = loginError.email || (identifier.includes("@") ? identifier : "");
+          if (!pendingEmail) throw loginError;
+          localStorage.setItem("pendingEmail", pendingEmail);
+          sessionStorage.setItem("asa_verification_from_login", "1");
+          sessionStorage.setItem("asa_verification_email_state", loginError.verificationEmailState || 'failed');
+          window.location.href = "/login/verify-email.html?source=login";
+          return;
+        }
         const canTryAdminLogin = loginError.code === "ADMIN_LOGIN_REQUIRED";
         if (!canTryAdminLogin) throw loginError;
         data = await sendRequest("/admin/login", { managedBy: identifier, password });
@@ -138,7 +149,7 @@ if (registerForm) {
       localStorage.setItem("pendingEmail", email);
 
       setTimeout(() => {
-        window.location.href = "/login/verify-otp.html";
+        window.location.href = "/login/verify-email.html?source=signup";
       }, 1500);
 
     } catch (error) {

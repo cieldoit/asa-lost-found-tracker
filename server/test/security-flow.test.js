@@ -16,12 +16,18 @@ const connection = {
     if (sql.includes('SELECT otpID, codeDigest, attempts')) return [[otp].filter(Boolean)];
     if (sql.includes("UPDATE USERS SET userStatus = 'active'")) { user.userStatus = 'active'; return [{}]; }
     if (sql.includes('DELETE FROM OTP_VERIFICATIONS')) { otp = null; return [{}]; }
+    if (sql.includes('DELETE FROM EMAIL_VERIFICATION_LINKS')) return [{}];
     if (sql.includes('UPDATE OTP_VERIFICATIONS SET attempts')) { otp.attempts++; return [{}]; }
     throw Error('Unexpected transaction query');
   },
   async commit() { committed++; }, async rollback() { rolledBack++; }, release() {}
 };
-const db = { async execute(sql) { if (sql.includes('SELECT userID, email, userName')) return [[]]; throw Error('Unexpected query'); },
+const db = { async execute(sql, args) {
+  if (sql.includes('SELECT userID, email, userName') || sql.includes('SELECT createdAt FROM EMAIL_VERIFICATION_LINKS')) return [[]];
+  if (sql.includes('INSERT INTO EMAIL_VERIFICATION_LINKS') || sql.includes('DELETE FROM EMAIL_VERIFICATION_LINKS')) return [{}];
+  if (sql.includes('DELETE FROM OTP_VERIFICATIONS')) { otp = null; return [{}]; }
+  if (sql.includes('INSERT INTO OTP_VERIFICATIONS')) { otp = { otpID: 1, codeDigest: args[1], attempts: 0 }; return [{}]; }
+  throw Error('Unexpected query'); },
   async getConnection() { return connection; } };
 require.cache[dbPath] = { id: dbPath, filename: dbPath, loaded: true, exports: db };
 require.cache[mailPath] = { id: mailPath, filename: mailPath, loaded: true, exports: { async sendMail() { throw Error('Synthetic mail failure'); } } };
@@ -34,7 +40,8 @@ test('registration remains pending after mail failure; suspended OTP cannot acti
   try {
     const response = await post('/api/register', { name:'Test Student', email:'test.student@carsu.edu.ph', password:'Synthetic test pass!', role:'Student', responsibilityAgreement:true });
     assert.equal(response.status, 201); assert.equal(user.userStatus, 'pending'); assert.equal(committed, 1);
-    otp.codeDigest = otpDigest('test.student@carsu.edu.ph', '123456');
+    assert.equal(otp, null);
+    otp = { otpID: 1, codeDigest: otpDigest('test.student@carsu.edu.ph', '123456'), attempts: 0 };
     user.userStatus = 'suspended';
     assert.equal((await post('/api/verify-otp', {email:'test.student@carsu.edu.ph', otpCode:'123456'})).status, 400);
     assert.equal(user.userStatus, 'suspended'); assert.ok(rolledBack > 0);
