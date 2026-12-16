@@ -2,6 +2,15 @@ const API_URL = window.API_BASE || window.ASA_API_BASE || `${window.location.ori
 
 let guestItems = [];
 
+function reloadCurrentPageFromLogo(event) {
+  const logoLink = event.target instanceof Element ? event.target.closest('a.logo-link') : null;
+  if (!logoLink || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  window.location.reload();
+}
+
+document.addEventListener('click', reloadCurrentPageFromLogo);
+
 document.addEventListener("DOMContentLoaded", async () => {
   await loadGuestItems();
   await loadGuestCategories();
@@ -13,7 +22,7 @@ class GuestHeader extends HTMLElement {
       <div>
         <header class="home-header">
           <div class="logo-container">
-            <a class="logo-link" href="/" aria-label="ASA home">
+            <a class="logo-link" href="${window.location.pathname}${window.location.search}${window.location.hash}" aria-label="Refresh current page">
               <img src="/ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo">
             </a>
           </div>
@@ -106,7 +115,7 @@ async function loadGuestCategories() {
     if (!res.ok) return;
 
     const options = categories
-      .map(c => `<option value="${c.categoryName.toLowerCase()}">${c.categoryName}</option>`)
+      .map(c => `<option value="${c.categoryName.toLowerCase()}">${ASAHtml.escape(c.categoryName)}</option>`)
       .join("");
 
     const lostFilter = document.getElementById("lostCatFilter");
@@ -157,10 +166,10 @@ function renderGuestItems(containerId, items) {
       : "linear-gradient(135deg,#dcfce7,#bbf7d0)";
     const fallbackImage = window.ASAItemPlaceholder?.markup(item.title, item.categoryName, item.itemType)
       || `<div style="width:100%;height:100%;background:${gradient};display:flex;align-items:center;justify-content:center;font-size:48px;">${emoji}</div>`;
-    const imageMarkup = isLost && itemPhoto
-      ? `<img src="${itemPhoto}" alt="${escapeHtml(item.title)} photo">`
+  const imageMarkup = itemPhoto
+      ? `<img src="${ASAHtml.image(itemPhoto)}" alt="${escapeHtml(item.title)} photo">`
       : !isLost && pickupPhoto
-        ? `<img src="${pickupPhoto}" alt="${escapeHtml(pickupName)} building photo">`
+        ? `<img src="${ASAHtml.image(pickupPhoto)}" alt="${escapeHtml(pickupName)} building photo">`
         : fallbackImage;
     const description = item.description || "No description available.";
 
@@ -171,7 +180,7 @@ function renderGuestItems(containerId, items) {
         data-desc="${escapeHtml(description)}"
         data-loc="${escapeHtml(pickupName)}"
         data-date="${date}"
-        data-type="${item.itemType}"
+        data-type="${ASAHtml.escape(item.itemType)}"
         data-photo="${escapeHtml(pickupPhoto)}"
         data-item-photo="${escapeHtml(itemPhoto)}"
         onclick="triggerLoginGate('details')"
@@ -187,7 +196,7 @@ function renderGuestItems(containerId, items) {
           <p class="card-desc">${escapeHtml(description.substring(0, 80))}${description.length > 80 ? "..." : ""}</p>
 
           <div class="card-footer-row">
-            <span>${!isLost && pickupPhoto ? `<img class="building-thumb" src="${pickupPhoto}" alt="${escapeHtml(pickupName)} building photo">` : '<i class="fa-solid fa-location-dot"></i>'} ${escapeHtml(pickupName)}</span>
+            <span>${!isLost && pickupPhoto ? `<img class="building-thumb" src="${ASAHtml.image(pickupPhoto)}" alt="${escapeHtml(pickupName)} building photo">` : '<i class="fa-solid fa-location-dot"></i>'} ${escapeHtml(pickupName)}</span>
             <span class="view-link">VIEW DETAILS</span>
           </div>
         </div>
@@ -217,17 +226,17 @@ function openItemModal(card) {
   imgSec.style.minHeight = "240px";
   imgSec.style.borderRadius = "12px";
   imgSec.style.fontSize = "80px";
-  imgSec.innerHTML = isLost && itemPhoto
-    ? `<img src="${itemPhoto}" alt="${title} photo">`
+  imgSec.innerHTML = ASAHtml.sanitize(itemPhoto
+    ? `<img src="${ASAHtml.image(itemPhoto)}" alt="${ASAHtml.escape(title)} photo">`
     : !isLost && photo
-      ? `<img src="${photo}" alt="${loc} building photo">`
+      ? `<img src="${ASAHtml.image(photo)}" alt="${ASAHtml.escape(loc)} building photo">`
       : window.ASAItemPlaceholder?.markup(title, cat, type, { minHeight: 240, fontSize: 80 })
-        || `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:240px">${emoji}</span>`;
+        || `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:240px">${emoji}</span>`);
 
   document.getElementById("modalTypeBadge").textContent = type.toUpperCase();
   document.getElementById("modalTypeBadge").className = `badge badge-${type}`;
   document.getElementById("modalTitle").textContent = title;
-  document.getElementById("modalCat").innerHTML = `<span class="category-tag">${cat}</span>`;
+  document.getElementById("modalCat").innerHTML = `<span class="category-tag">${ASAHtml.escape(cat)}</span>`;
   document.getElementById("modalLoc").textContent = `Location: ${loc}`;
   document.getElementById("modalDate").textContent = `Date: ${date}`;
   document.getElementById("modalDesc").textContent = desc;

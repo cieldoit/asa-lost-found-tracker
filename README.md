@@ -71,12 +71,9 @@ Open `http://localhost:5000` in your browser.
    - `JWT_SECRET` (generate a strong random string)
    - `BREVO_API_KEY`, `BREVO_SENDER_EMAIL`
    - `FRONTEND_URL` = your Render app URL (e.g., `https://asa-lost-found.onrender.com`)
-   - Optional admin seed values:
-     - `ADMIN_USERNAME` defaults to `ccis_admin`
-     - `ADMIN_DISPLAY_NAME` defaults to `CCIS Admin`
-     - `ADMIN_EMAIL` defaults to `admin@carsu.edu.ph`
-     - `ADMIN_PASSWORD` defaults to `admin123`
-     - `ADMIN_BOOTSTRAP_DISABLED=true` disables automatic admin seeding
+   - Set `DB_SSL=true` for hosted MySQL. Set `DB_SSL_CA_PATH` if your provider requires a CA file.
+   - Configure Cloudinary for images and use a verified Brevo sender.
+   - Provision administrators explicitly. See [security operations](server/SECURITY-OPERATIONS.md).
 4. For MySQL, use **Railway** or **PlanetScale** as your database host.
 
 ---

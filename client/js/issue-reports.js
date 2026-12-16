@@ -2,6 +2,8 @@
   'use strict';
 
   const TYPES = {
+    'inappropriate-item': 'Inappropriate item post',
+    'suspected-fake': 'Suspected fake item',
     bug: 'Bug or broken feature',
     'incorrect-information': 'Incorrect information',
     suggestion: 'Suggestion',
@@ -287,6 +289,8 @@
         <div><strong>Role</strong>${escapeHtml(report.reporterRole || 'Signed out')}</div>
         <div><strong>Page</strong>${escapeHtml(report.pagePath || '—')}</div>`;
       modal.querySelector('#asaIssueAdminDescription').textContent = report.description || '';
+      const itemRef = /^\/items\/(\d+)$/.exec(report.pagePath || '');
+      if (itemRef) { const link = document.createElement('a'); link.href = '/admin?itemID=' + encodeURIComponent(itemRef[1]); link.textContent = 'Open item details'; modal.querySelector('#asaIssueAdminDescription').append(document.createElement('br'), link); }
       const image = modal.querySelector('#asaIssueAdminScreenshot');
       if (typeof report.screenshotData === 'string' && /^data:image\/(?:png|jpeg|webp);base64,/.test(report.screenshotData)) {
         image.src = report.screenshotData;

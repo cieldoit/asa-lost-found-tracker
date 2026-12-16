@@ -5,6 +5,7 @@ require('dotenv').config();
 
 // Local MySQL can omit TLS; hosted MySQL must use verified TLS.
 const useTLS = process.env.DB_SSL === 'true';
+if (process.env.NODE_ENV === 'production' && !['localhost','127.0.0.1','::1'].includes(process.env.DB_HOST) && !useTLS) throw new Error('Hosted production databases require verified DB_SSL=true.');
 const caFile = process.env.DB_SSL_CA_PATH;
 const ssl = useTLS ? {
   rejectUnauthorized: true,
@@ -37,7 +38,7 @@ const db = mysql.createPool({
 // servers regardless of their configured local timezone.
 db.on('connection', connection => {
   connection.query("SET time_zone = '+00:00'", err => {
-    if (err) console.error('Could not set MySQL session time zone to UTC:', err.message);
+    if (err) console.error('Could not set MySQL session time zone to UTC.');
   });
 });
 

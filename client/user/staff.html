@@ -8,6 +8,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <link rel="stylesheet" href="../user/css/script.css" />
+  <link rel="stylesheet" href="/user/css/admin-location-guide.css" />
   <link rel="stylesheet" href="/user/css/reporting-guidance.css" />
 <script src="/js/report-code.js"></script>  <link rel="stylesheet" href="/responsive.css">
 </head>
@@ -77,15 +78,15 @@
       <p>Checking the latest items from the database.</p>
     </div>
 
-    <div class="tip-card">
-      <div class="tip-content">
-        <h3>How to recover items faster?</h3>
-        <p>Adding clear photos and specific locations helps others recognize your item. Check the Lost and Found listings regularly for possible matches.</p>
-        <div class="tip-tags">
-          <div class="tip-tag"><i class="fa-solid fa-camera" aria-hidden="true"></i> Add Photos</div>
-          <div class="tip-tag"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Be Specific</div>
-          <div class="tip-tag"><i class="fa-solid fa-rotate" aria-hidden="true"></i> Update Daily</div>
-        </div>
+    <div class="tip-card admin-location-card">
+  <div class="tip-content">
+    <h3>REMEMBER THESE ADMIN LOCATIONS</h3>
+    <p>This is where you can pick up your lost items and turn over found items.</p>
+    <div class="admin-location-list" data-admin-location-list aria-live="polite">
+      <p class="admin-location-loading">Loading admin locations...</p>
+    </div>
+  </div>
+</div>
       </div>
     </div>
   </div>
@@ -514,7 +515,7 @@
       <div class="modal-info-sec">
         <div class="modal-badges">
           <span class="badge" id="modalTypeBadge"></span>
-          <span class="badge badge-pending">PENDING</span>
+          <span class="badge badge-claimed">APPROVED</span>
         </div>
 
         <h2 id="modalTitle">Item Name</h2>
@@ -600,16 +601,15 @@
 </div>
 
 <footer class="bottom-bar"></footer>
-<script>
-  window.ASA_ITEMS_PRELOAD = fetch('/api/items/browse')
-    .then(function (res) { return res.ok ? res.json() : []; })
-    .catch(function () { return []; });
-</script>
 <script src="/js/api.js"></script>
+<script src="/js/admin-location-guide.js"></script>
 <script src="/js/responsibility-reminder.js"></script>
 <script src="/js/item-placeholder.js"></script>
 <script src="/js/found-retention.js"></script>
 <script src="/js/reporting-guidance.js"></script>
+<script src="/js/vendor/purify.min.js"></script>
+<script src="/js/safe-html.js"></script>
+<script src="/js/item-safety.js"></script>
 <script src="/js/staff.js"></script>
 <script src="/js/chat.js"></script>
 <script src="/js/my-claims.js"></script>

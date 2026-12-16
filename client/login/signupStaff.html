@@ -777,7 +777,7 @@ async function handleSignup(event) {
     }
   }
   if (!password) { setFieldError('password', 'Password is required'); hasError = true; }
-  else if (password.length < 8) { setFieldError('password', 'Password must be at least 8 characters'); hasError = true; }
+  else if ((password.length < 8 || new TextEncoder().encode(password).length > 72 || /^\d+$/.test(password) || /^(.)\1+$/u.test(password) || /^(password|password1|password123|qwerty123|letmein123|admin123|welcome123)$/i.test(password))) { setFieldError('password', 'Use 8 or more characters, up to 72 UTF-8 bytes. Avoid common or numeric-only passwords.'); hasError = true; }
   if (!confirmPassword) { setFieldError('confirm-password', 'Please confirm your password'); hasError = true; }
   else if (password !== confirmPassword) { setFieldError('confirm-password', 'Passwords do not match'); hasError = true; }
   if (hasError) return;
@@ -794,7 +794,7 @@ async function handleSignup(event) {
     document.getElementById('step2-container').style.display = 'block';
     document.getElementById('otp-input').value = '';
     startResendCooldown();
-    showToast('OTP sent successfully!', 'success');
+    showToast('Check your email for a verification code. You can also request a new code.', 'success');
   } catch (err) {
     setFieldError('email', err.message || 'Registration failed.');
   } finally {

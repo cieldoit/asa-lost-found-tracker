@@ -12,7 +12,7 @@ class StudentHeader extends HTMLElement {
       <div>
         <header class="home-header">
           <div class="logo-container">
-            <a class="logo-link" href="/" aria-label="ASA home">
+            <a class="logo-link" href="${window.location.pathname}${window.location.search}${window.location.hash}" aria-label="Refresh current page">
               <img src="../ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo">
             </a>
           </div>
@@ -194,14 +194,14 @@ class StudentHeader extends HTMLElement {
     dot.classList.toggle('hidden', unread.length === 0);
 
     list.innerHTML = window.studentNotifications.slice(0, 5).map(n => `
-      <div class="notif-item ${isUnreadNotification(n) ? 'unread' : ''}" data-notif-id="${n.notifID}">
+      <div class="notif-item ${isUnreadNotification(n) ? 'unread' : ''}" data-notif-id="${ASAHtml.escape(n.notifID)}">
         <div class="notif-icon-box welcome-bg">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="18" height="18">
             <path d="M14 2H6a2 2 0 0 0-2 2v16"/><polyline points="14 2 14 8 20 8"/>
           </svg>
         </div>
         <div class="notif-text">
-          <p>${n.message}</p>
+          <p>${ASAHtml.escape(n.message)}</p>
           <span class="notif-time">${formatNotificationDate(n.createdAt)}</span>
         </div>
         ${isUnreadNotification(n) ? '<div class="status-dot"></div>' : ''}
@@ -247,7 +247,7 @@ function openStudentNotificationsModal() {
       </div>
       <div style="max-height:66vh;overflow:auto;">
         ${notifs.length ? notifs.map(n => `
-          <button type="button" onclick="studentMarkNotificationRead('${n.notifID}')" style="width:100%;display:flex;gap:12px;text-align:left;padding:15px 18px;border:0;border-bottom:1px solid #e5e7eb;background:${isUnreadNotification(n) ? '#f0fdf4' : '#fff'};cursor:pointer;">
+          <button type="button" onclick="studentMarkNotificationRead('${ASAHtml.escape(n.notifID)}')" style="width:100%;display:flex;gap:12px;text-align:left;padding:15px 18px;border:0;border-bottom:1px solid #e5e7eb;background:${isUnreadNotification(n) ? '#f0fdf4' : '#fff'};cursor:pointer;">
             <span style="width:38px;height:38px;border-radius:50%;display:inline-flex;align-items:center;justify-content:center;flex-shrink:0;background:#166534;color:#fff;"><i class="fa-solid fa-bell"></i></span>
             <span style="display:block;flex:1;">
               <span style="display:block;font-size:13.5px;line-height:1.5;color:#111827;font-weight:${isUnreadNotification(n) ? '800' : '500'};">${escapeNotificationHtml(n.message)}</span>
@@ -371,8 +371,8 @@ function showToast(type, title, message) {
   toast.innerHTML = `
     <div class="toast-icon">${icons[type] || icons.info}</div>
     <div class="toast-body">
-      <div class="toast-title">${title}</div>
-      <div class="toast-msg">${message}</div>
+      <div class="toast-title">${ASAHtml.escape(title)}</div>
+      <div class="toast-msg">${ASAHtml.escape(message)}</div>
     </div>
     <button class="toast-close" onclick="dismissToast(this.parentElement)">
       <i class="fa-solid fa-xmark"></i>
@@ -405,7 +405,8 @@ function getSelectedPickup() {
   return {
     id: select.value,
     name: selected.dataset.name || selected.textContent.trim(),
-    photo: selected.dataset.photo || ''
+    photo: selected.dataset.photo || '',
+    building: selected.dataset.building || ''
   };
 }
 
@@ -444,12 +445,13 @@ function updateFoundPickupPreview() {
   if (!photoBox || !nameEl || !noteEl) return;
 
   nameEl.textContent = pickup?.name || 'Choose a location';
+  const directions = pickup?.building && pickup.building !== pickup.name ? 'Location: ' + pickup.building + '. ' : '';
   if (pickup?.photo) {
-    photoBox.innerHTML = `<img src="${pickup.photo}" alt="${pickup.name}">`;
-    noteEl.textContent = 'Use this office photo as your visual guide when picking up the item.';
+    photoBox.innerHTML = `<img src="${ASAHtml.image(pickup.photo)}" alt="${ASAHtml.escape(pickup.name)}">`;
+    noteEl.textContent = directions + 'Use this office photo as your visual guide when picking up the item.';
   } else {
     photoBox.innerHTML = '<i class="fa-solid fa-building"></i>';
-    noteEl.textContent = pickup ? 'No photo is saved yet, but this office name is the official pick-up point.' : 'Choose a pick-up location to see the saved office photo and where the item should be claimed.';
+    noteEl.textContent = pickup ? directions + 'This is the official pick-up point.' : 'Choose a pick-up location to see the saved office photo and where the item should be claimed.';
   }
 }
 
@@ -505,15 +507,23 @@ function hydrateStudentItemsFromCache() {
 }
 
 async function loadItems() {
-  try {
-    const items = window.ASA_ITEMS_PRELOAD ? await window.ASA_ITEMS_PRELOAD : await ItemsAPI.browse();
-    applyStudentItems(items);
-    await loadGlobalItemStats();
-    window.ASA_ITEMS_PRELOAD = null;
-  } catch (err) {
-    console.error('Failed to load items:', err);
-    showToast('error', 'Connection Error', 'Could not load items. Is the server running<i class="fa-solid fa-check" aria-hidden="true"></i>');
+  // Include the account’s own reports alongside the public listings.
+  const [browse, own] = await Promise.allSettled([ItemsAPI.browse(), ItemsAPI.getMyPosts()]);
+  if (browse.status === 'fulfilled') applyStudentItems(browse.value);
+  const publicItems = browse.status === 'fulfilled' ? browse.value : allItems;
+  const ownItems = own.status === 'fulfilled' && Array.isArray(own.value) ? own.value : [];
+  const recent = new Map();
+  for (const item of [...publicItems, ...ownItems]) {
+    if (!item || item.resolvedAt || !['pending', 'approved'].includes(String(item.itemStatus).toLowerCase())) continue;
+    recent.set(String(item.itemID), item);
   }
+  const latest = [...recent.values()].sort((a,b) => new Date(b.createdAt || b.dateOccured) - new Date(a.createdAt || a.dateOccured) || Number(b.itemID) - Number(a.itemID));
+  renderRecentItems(latest.slice(0, 4), browse.status === 'rejected' && !latest.length);
+  if (browse.status === 'rejected') {
+    console.error('Failed to load items:', browse.reason);
+    showToast('error', 'Connection Error', 'Could not load the latest items. Please try again.');
+  }
+  await loadGlobalItemStats();
 }
 
 function getCategoryEmoji(cat, title = '') {
@@ -549,6 +559,7 @@ function buildItemCard(item) {
   div.dataset.editedAt=data.editedAt||'';
   div.dataset.reportCode=reportCode(data);div.dataset.reporterName=data.reporterName||data.userName||'Former member';
   div.dataset.itemId = data.itemID || '';
+  div.dataset.itemStatus = data.itemStatus || 'approved';
   div.dataset.title = title;
   div.dataset.cat = categoryName;
   div.dataset.desc = description;
@@ -561,10 +572,10 @@ function buildItemCard(item) {
 
   const fallbackImage = window.ASAItemPlaceholder?.markup(title, categoryName, itemType)
     || `<div style="width:100%;height:100%;background:${gradient};display:flex;align-items:center;justify-content:center;font-size:48px;">${emoji}</div>`;
-  const imageMarkup = isLost && itemPhoto
-    ? `<img src="${itemPhoto}" alt="${title} photo">`
+  const imageMarkup = itemPhoto
+    ? `<img src="${ASAHtml.image(itemPhoto)}" alt="${ASAHtml.escape(title)} photo">`
     : !isLost && pickupPhoto
-      ? `<img src="${pickupPhoto}" alt="${pickupName} building photo">`
+      ? `<img src="${ASAHtml.image(pickupPhoto)}" alt="${ASAHtml.escape(pickupName)} building photo">`
       : fallbackImage;
 
   div.innerHTML = `
@@ -573,12 +584,12 @@ function buildItemCard(item) {
       ${window.FoundRetention?.badgeMarkup(data) || ''}
     </div>
     <div class="card-info">
-      <h3>${title}</h3>
-      <span class="category-tag">${categoryName}</span>
-      <p class="card-desc">${description.substring(0, 80)}${description.length > 80 ? '...' : ''}</p>
+      <h3>${ASAHtml.escape(title)}</h3>
+      <span class="category-tag">${ASAHtml.escape(categoryName)}</span>
+      <p class="card-desc">${ASAHtml.escape(description.substring(0, 80))}${description.length > 80 ? '...' : ''}</p>
       ${editedDate ? `<div class="post-edited-stamp"><i class="fa-regular fa-clock"></i> Edited ${editedDate}</div>` : ''}
       <div class="card-footer-row">
-        <span>${!isLost && pickupPhoto ? `<img class="building-thumb" src="${pickupPhoto}" alt="${pickupName} building photo">` : '<i class="fa-solid fa-location-dot"></i>'} ${pickupName}</span>
+        <span>${!isLost && pickupPhoto ? `<img class="building-thumb" src="${ASAHtml.image(pickupPhoto)}" alt="${ASAHtml.escape(pickupName)} building photo">` : '<i class="fa-solid fa-location-dot"></i>'} ${ASAHtml.escape(pickupName)}</span>
         <span class="view-link">VIEW DETAILS</span>
       </div>
     </div>
@@ -607,7 +618,7 @@ function renderItemGrid(gridId, items) {
   items.forEach(item => grid.appendChild(buildItemCard(item)));
 }
 
-function renderRecentItems(items) {
+function renderRecentItems(items, failed = false) {
   const dashboard = document.getElementById('page-dashboard');
   if (!dashboard) return;
 
@@ -627,7 +638,12 @@ function renderRecentItems(items) {
   box.innerHTML = '';
 
   if (!items || items.length === 0) {
-    if (emptyState) emptyState.style.display = '';
+    if (emptyState) {
+      emptyState.style.display = '';
+      const heading = emptyState.querySelector('h3'), description = emptyState.querySelector('p');
+      if (heading) heading.textContent = failed ? 'Could not load items' : 'No active items to show';
+      if (description) description.textContent = failed ? 'Please refresh the page to try again.' : 'Reported items will appear here.';
+    }
     box.style.display = 'none';
     return;
   }
@@ -674,7 +690,7 @@ async function loadFormDropdowns() {
     const currentFoundCat = foundCat?.value || '';
 
     const categoryOptions = categories.map(c => {
-      return `<option value="${c.categoryID}">${c.categoryName}</option>`;
+      return `<option value="${c.categoryID}">${ASAHtml.escape(c.categoryName)}</option>`;
     }).join("");
 
     if (lostCat) {
@@ -693,7 +709,7 @@ async function loadFormDropdowns() {
     const currentFoundFilter = foundFilter?.value || '';
 
     const filterOptions = categories.map(c => {
-      return `<option value="${c.categoryName.toLowerCase()}">${c.categoryName}</option>`;
+      return `<option value="${c.categoryName.toLowerCase()}">${ASAHtml.escape(c.categoryName)}</option>`;
     }).join("");
 
     if (lostFilter) {
@@ -717,8 +733,8 @@ async function loadFormDropdowns() {
         approvedPickupOptions.map(l => {
           const photo = l.photoData ? escapeLocationHtml(l.photoData) : '';
           const name = l.storageName || l.building || '';
-          const building = l.building && l.building !== name ? " - " + l.building : "";
-          return `<option value="${escapeLocationHtml(l.locationID)}" data-name="${escapeLocationHtml(name)}" data-photo="${photo}">${escapeLocationHtml(name + building)}</option>`;
+          const building = l.building && l.building !== name ? ' - ' + l.building : '';
+          return `<option value="${escapeLocationHtml(l.locationID)}" data-name="${escapeLocationHtml(name)}" data-photo="${ASAHtml.image(photo)}" data-building="${escapeLocationHtml(l.building || '')}">${escapeLocationHtml(name + building)}</option>`;
         }).join('');
       if (approvedPickupOptions.some(location => String(location.locationID) === String(currentPickup))) foundPickup.value = currentPickup;
       foundPickup.onchange = updateFoundPickupPreview;
@@ -869,6 +885,8 @@ async function getLostItemPhotoData() {
    SUBMIT: LOST REPORT  →  POST /api/items/post
 ============================================================ */
 async function submitLostItem() {
+  const finishSubmission = ReportSubmissionGuard.begin(submitLostItem, '#page-report-lost .btn-submit, #page-report-lost button[onclick*="submitLostItem"]');
+  if (!finishSubmission) return;
   let valid = true;
 
   const title = document.getElementById('lostTitle').value.trim();
@@ -892,14 +910,7 @@ async function submitLostItem() {
 
   if (!valid) {
     showToast('error', 'Incomplete Form', 'Please fill in all required fields.');
-    return;
-  }
-
-  const submitBtn = document.querySelector('#page-report-lost .btn-submit, #page-report-lost button[onclick*="submitLostItem"]');
-  const originalSubmitText = submitBtn?.textContent;
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Submitting...';
+    finishSubmission(); return;
   }
 
   try {
@@ -920,17 +931,16 @@ async function submitLostItem() {
 
     if (locOther) document.getElementById('lostLocOther').value = '';
 
-    showReportSuccess('lost', title, submittedReport.reportCode);
+    if (submittedReport.alreadySubmitted) showToast('info', 'Already submitted', 'This report was already submitted once. Report ID: ' + submittedReport.reportCode + '.');
+    else showReportSuccess('lost', title, submittedReport.reportCode);
 
     if (typeof loadNotifications === 'function') loadNotifications();
 
   } catch (err) {
-    showToast('error', 'Submission Failed', err.message || 'Could not submit lost item.');
+    if (err.code === 'REPORT_SUBMISSION_IN_PROGRESS') showToast('info', 'Submission in progress', err.message);
+    else showToast('error', 'Submission Failed', err.message || 'Could not submit lost item.');
   } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = originalSubmitText || 'Submit Report';
-    }
+    finishSubmission();
   }
 }
 
@@ -938,7 +948,9 @@ async function submitLostItem() {
    SUBMIT: FOUND REPORT  →  POST /api/items/post
 ============================================================ */
 async function submitFoundItem() {
-  if(!document.getElementById('finderName').value.trim() || !document.getElementById('finderContact').value.trim()){showToast('error','Finder details required','Enter the finder name and phone number or email.');return;}
+  const finishSubmission = ReportSubmissionGuard.begin(submitFoundItem, '#page-report-found .btn-submit, #page-report-found button[onclick*="submitFoundItem"]');
+  if (!finishSubmission) return;
+  if(!document.getElementById('finderName').value.trim() || !document.getElementById('finderContact').value.trim()){showToast('error','Finder details required','Enter the finder name and phone number or email.');finishSubmission(); return;}
 
   let valid = true;
 
@@ -967,7 +979,7 @@ async function submitFoundItem() {
 
   if (!valid) {
     showToast('error', 'Incomplete Form', 'Please fill in all required fields.');
-    return;
+    finishSubmission(); return;
   }
 
   try {
@@ -980,7 +992,8 @@ async function submitFoundItem() {
       finderContact: document.getElementById('finderContact').value.trim(),
       categoryID: cat,
       locationID: selectedPickup.id,
-      locationDetail
+      locationDetail,
+      itemPhotoData: await readImageInputData('foundImgInput') || getPreviewImageData('foundImgArea')
     });
 
     document.getElementById('finderName').value='';document.getElementById('finderContact').value='';
@@ -990,6 +1003,7 @@ async function submitFoundItem() {
     document.getElementById('foundCat').value = '';
     document.getElementById('foundLoc').value = '';
     document.getElementById('foundPickup').value = '';
+    if (document.querySelector('#foundImgArea .img-preview-wrap')) removePreview('foundImgArea','foundImgInput');
     updateFoundPickupPreview();
 
     const locOtherEl = document.getElementById('foundLocOther');
@@ -998,12 +1012,16 @@ async function submitFoundItem() {
       locOtherEl.style.display = 'none';
     }
 
-    showReportSuccess('found', title, submittedReport.reportCode);
+    if (submittedReport.alreadySubmitted) showToast('info', 'Already submitted', 'This report was already submitted once. Report ID: ' + submittedReport.reportCode + '.');
+    else showReportSuccess('found', title, submittedReport.reportCode);
 
     if (typeof loadNotifications === 'function') loadNotifications();
 
   } catch (err) {
-    showToast('error', 'Submission Failed', err.message || 'Could not submit found item.');
+    if (err.code === 'REPORT_SUBMISSION_IN_PROGRESS') showToast('info', 'Submission in progress', err.message);
+    else showToast('error', 'Submission Failed', err.message || 'Could not submit found item.');
+  } finally {
+    finishSubmission();
   }
 }
 
@@ -1013,7 +1031,7 @@ async function submitFoundItem() {
 function showReportSuccess(itemType, title, reportCode) {
   const itemLabel = itemType === 'lost' ? 'Lost Item' : 'Found Item';
   document.getElementById('successTitle').textContent = `${itemLabel} Submitted!`;
-  document.getElementById('successMsg').textContent = `"${title}" was submitted successfully. Report ID: ${reportCode}. It is pending admin review.`;
+  document.getElementById('successMsg').textContent = `"${title}" was submitted successfully. Report ID: ${reportCode}.`;
   document.getElementById('successPopup').classList.add('active');
 }
 
@@ -1346,13 +1364,15 @@ function openItemModal(card) {
   imgSec.style.minHeight    = '240px';
   imgSec.style.borderRadius = '12px';
   imgSec.style.fontSize     = '80px';
-  imgSec.innerHTML = isLost && itemPhoto
-    ? `<img src="${itemPhoto}" alt="${title} photo" style="width:100%;height:100%;min-height:240px;object-fit:cover;border-radius:12px">`
+  imgSec.innerHTML = ASAHtml.sanitize(itemPhoto
+    ? `<img src="${ASAHtml.image(itemPhoto)}" alt="${ASAHtml.escape(title)} photo" style="width:100%;height:100%;min-height:240px;object-fit:cover;border-radius:12px">`
     : window.ASAItemPlaceholder?.markup(title, cat, type, { minHeight: 240, fontSize: 80 })
-      || `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:240px">${emoji}</span>`;
+      || `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:240px">${emoji}</span>`);
 
   document.getElementById('modalTypeBadge').textContent = type.toUpperCase();
   document.getElementById('modalTypeBadge').className   = `badge badge-${type}`;
+  const statusBadge = document.querySelector('#itemModal .badge-claimed');
+  if (statusBadge) statusBadge.textContent = (card.dataset.itemStatus === 'pending' ? 'ACTIVE' : card.dataset.itemStatus || 'approved').toUpperCase();
   showReportHeader(card.dataset);
   document.getElementById('modalTitle').textContent = title;
   document.getElementById('modalDesc').textContent  = desc || '—';
@@ -1371,20 +1391,21 @@ function openItemModal(card) {
   } else if (buildingPhoto) {
     buildingPhoto.style.display = 'none';
   }
-  document.getElementById('modalCat').innerHTML  = `<span class="category-tag">${cat}</span>`;
+  document.getElementById('modalCat').innerHTML  = `<span class="category-tag">${ASAHtml.escape(cat)}</span>`;
   document.getElementById('modalLoc').textContent = `Location: ${loc}`;
   document.getElementById('modalDate').textContent = `Date: ${date}`;
 
   // Resolved found items are view-only.
   const claimBtn  = document.getElementById('claimBtn');
   const reportBtn = document.getElementById('reportItemBtn');
-  if (String(type).toLowerCase() === 'found' && card.dataset.itemStatus !== 'resolved') {
+  if (String(type).toLowerCase() === 'found' && ['approved', 'pending'].includes(card.dataset.itemStatus)) {
     if (claimBtn) claimBtn.style.display = 'block';
   } else {
     if (claimBtn) claimBtn.style.display = 'none';
   }
   if (reportBtn) reportBtn.style.display = 'block';
 
+  window.ASAItemSafety?.attach(currentItemID);
   document.getElementById('itemModal').classList.add('active');
   document.body.style.overflow = 'hidden';
 }
@@ -1542,7 +1563,7 @@ function formatAccountUsername(value) {
 
 function renderProfilePhoto(photoData) {
   const icon = '<i class="fa-solid fa-user"></i>';
-  const content = photoData ? `<img src="${photoData}" alt="Profile photo">` : icon;
+  const content = photoData ? `<img src="${ASAHtml.image(photoData)}" alt="Profile photo">` : icon;
   document.querySelectorAll('.profile-avatar, .main-avatar').forEach(el => {
     el.innerHTML = content;
   });
@@ -1656,7 +1677,7 @@ async function submitPasswordChange(e) {
   clearFieldError('confirmPass', 'confirmPassErr');
 
   if (!current) { setFieldError('currentPass','currentPassErr','Current password is required.'); valid = false; }
-  if (newP.length < 8) { setFieldError('newPass','newPassErr','Password must be at least 8 characters.'); valid = false; }
+  if ((newP.length < 8 || new TextEncoder().encode(newP).length > 72 || /^\d+$/.test(newP) || /^(.)\1+$/u.test(newP) || /^(password|password1|password123|qwerty123|letmein123|admin123|welcome123)$/i.test(newP))) { setFieldError('newPass','newPassErr','Use 8 or more characters, up to 72 UTF-8 bytes. Avoid common or numeric-only passwords..'); valid = false; }
   if (newP !== confirm) { setFieldError('confirmPass','confirmPassErr','Passwords do not match.'); valid = false; }
 
   if (!valid) { showToast('error', 'Fix Errors', 'Please correct the errors before submitting.'); return; }

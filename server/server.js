@@ -2,6 +2,9 @@ const reportCode = require('./report-code');
 const express = require('express');
 const cors = require('cors');
 const bcrypt = require('bcrypt');
+const crypto = require('crypto');
+const { limitRequests, otpDigest, matchesOtp } = require('./security-controls');
+const { validPassword, passwordError } = require('./password-policy');
 const jwt = require('jsonwebtoken');
 const path = require('path');
 require('dotenv').config();
@@ -15,7 +18,7 @@ const sessionCurrent = require('./session-version');
 
 const app = express();
 
-const ASA_EMAIL_FROM = `"ASA" <${process.env.EMAIL_USER}>`;
+const ASA_EMAIL_FROM = `"ASA" <${process.env.BREVO_SENDER_EMAIL || ""}>`;
 
 const OTP_EXPIRY_MS = 10 * 60 * 1000;
 const OTP_RESEND_COOLDOWN_MS = 60 * 1000;
@@ -74,9 +77,30 @@ function buildVerificationEmail({ code, name = 'there', intro = 'Use this code t
 </html>`;
 }
 
+const production = process.env.NODE_ENV === 'production';
+if (production && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || !process.env.FRONTEND_URL)) {
+  throw new Error('Production requires a strong JWT_SECRET and FRONTEND_URL.');
+}
+const allowedOrigin = process.env.FRONTEND_URL;
+if (process.env.TRUST_PROXY_HOPS) {
+  const hops = Number(process.env.TRUST_PROXY_HOPS);
+  if (!Number.isInteger(hops) || hops < 1 || hops > 5) throw new Error('Invalid TRUST_PROXY_HOPS.');
+  app.set('trust proxy', hops);
+}
+app.use((req, res, next) => {
+  res.set({
+    'X-Content-Type-Options': 'nosniff',
+    'X-Frame-Options': 'DENY',
+    'Referrer-Policy': 'strict-origin-when-cross-origin',
+    'Permissions-Policy': 'camera=(), microphone=(), geolocation=()',
+    'Content-Security-Policy': "default-src 'self'; script-src 'self' 'unsafe-inline' https://cdnjs.cloudflare.com; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com https://cdnjs.cloudflare.com; font-src 'self' https://fonts.gstatic.com https://cdnjs.cloudflare.com data:; img-src 'self' data: blob: https:; connect-src 'self' https:; object-src 'none'; base-uri 'self'; frame-ancestors 'none'"
+  });
+  if (production) res.set('Strict-Transport-Security', 'max-age=31536000; includeSubDomains');
+  next();
+});
 app.use(cors({
-  origin: process.env.FRONTEND_URL || '*',
-  credentials: true
+  origin: allowedOrigin || (production ? false : /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/),
+  credentials: false
 }));
 app.use(express.json({ limit: '8mb' }));
 app.use('/api', require('./routes/password-reset')({ db, mailer: transporter }));
@@ -88,6 +112,7 @@ app.use((req, res, next) => {
   }
   next();
 });
+app.get('/js/vendor/purify.min.js', (req, res) => res.sendFile(require.resolve('dompurify/dist/purify.min.js')));
 app.get('/js/vendor/exceljs.min.js', (req, res) => res.sendFile(require.resolve('exceljs/dist/exceljs.min.js')));
 app.use(express.static(clientDir, { index: false }));
 
@@ -142,7 +167,7 @@ async function sweepFoundRetentionReminders() {
     }
   } catch (err) {
     if (connection) await connection.rollback().catch(() => {});
-    console.error('Found item retention reminder failed:', err.message);
+    console.error('Found item retention reminder failed:');
   } finally {
     connection?.release();
   }
@@ -194,7 +219,7 @@ app.use('/api/chat', chatRoutes.router);
 app.use('/api/issue-reports', issueReportRoutes.router);
 
 app.get('/api/events', (req, res) => {
-  const token = req.query.token;
+  const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
   if (!token) return res.sendStatus(401);
 
   jwt.verify(token, process.env.JWT_SECRET, async (err, user) => {
@@ -213,7 +238,7 @@ async function ensureStoragePhotoColumn() {
     `);
   } catch (err) {
     if (err.code !== 'ER_DUP_FIELDNAME') {
-      console.warn('Could not ensure STORAGE_LOCATIONS.photoData:', err.message);
+      console.warn('Could not ensure STORAGE_LOCATIONS.photoData:');
     }
   }
 }
@@ -248,7 +273,7 @@ async function ensureItemPhotoColumn() {
     `);
   } catch (err) {
     if (err.code !== 'ER_DUP_FIELDNAME') {
-      console.warn('Could not ensure ITEMS.itemPhotoData:', err.message);
+      console.warn('Could not ensure ITEMS.itemPhotoData:');
     }
   }
 }
@@ -261,7 +286,7 @@ async function ensureItemEditedAtColumn() {
     `);
   } catch (err) {
     if (err.code !== 'ER_DUP_FIELDNAME') {
-      console.warn('Could not ensure ITEMS.editedAt:', err.message);
+      console.warn('Could not ensure ITEMS.editedAt:');
     }
   }
 }
@@ -274,7 +299,7 @@ async function ensureUserProfilePhotoColumn() {
     `);
   } catch (err) {
     if (err.code !== 'ER_DUP_FIELDNAME') {
-      console.warn('Could not ensure USERS.profilePhotoData:', err.message);
+      console.warn('Could not ensure USERS.profilePhotoData:');
     }
   }
 }
@@ -287,7 +312,7 @@ async function ensureUserCreatedAtColumn() {
     `);
   } catch (err) {
     if (err.code !== 'ER_DUP_FIELDNAME') {
-      console.warn('Could not ensure USERS.createdAt:', err.message);
+      console.warn('Could not ensure USERS.createdAt:');
     }
   }
 }
@@ -296,7 +321,7 @@ async function ensureResponsibilityAgreementColumn() {
     await db.execute('ALTER TABLE USERS ADD COLUMN responsibilityAgreedAt TIMESTAMP NULL DEFAULT NULL');
   } catch (err) {
     if (err.code !== 'ER_DUP_FIELDNAME') {
-      console.warn('Could not ensure USERS.responsibilityAgreedAt:', err.message);
+      console.warn('Could not ensure USERS.responsibilityAgreedAt:');
     }
   }
 }
@@ -315,7 +340,7 @@ async function ensureClaimPickupColumns() {
       await db.execute(`ALTER TABLE CLAIMS ADD COLUMN ${column} ${definition}`);
     } catch (err) {
       if (err.code !== 'ER_DUP_FIELDNAME') {
-        console.warn(`Could not ensure CLAIMS.${column}:`, err.message);
+        console.warn(`Could not ensure CLAIMS.${column}:`);
       }
     }
   }
@@ -325,7 +350,7 @@ async function ensureFoundRetentionColumn() {
   try {
     await db.execute('ALTER TABLE ITEMS ADD COLUMN donationNoticeSentAt TIMESTAMP NULL DEFAULT NULL');
   } catch (err) {
-    if (err.code !== 'ER_DUP_FIELDNAME') console.warn('Could not ensure ITEMS.donationNoticeSentAt:', err.message);
+    if (err.code !== 'ER_DUP_FIELDNAME') console.warn('Could not ensure ITEMS.donationNoticeSentAt:');
   }
 }
 
@@ -372,10 +397,17 @@ const DEFAULT_LAST_SEEN_LOCATIONS = [
 const DEFAULT_PICKUP_LOCATIONS = [
   'Office of Student Welfare and Engagements (OSWE)',
   'Office of Campus Safety and Security Services (OCSSS)',
-  'Guard House - Main Gate',
-  'Guard House - Green Gate',
-  'HERO Learning Commons - Second Floor (Left Wing)',
-  'HERO Learning Commons - Ground Floor'
+  'Guard House (Main Gate)',
+  'Guard House (Green Gate)',
+  'Caraga State University Library HERO Learning Commons'
+];
+
+const DEFAULT_PICKUP_LOCATION_DETAILS = [
+  { name: 'Office of Student Welfare and Engagements (OSWE)', directions: "Beside Registrar's Office, Old Admin Building", aliases: [] },
+  { name: 'Office of Campus Safety and Security Services (OCSSS)', directions: 'Beside Gymnasium (Left Side when facing the Gym)', aliases: [] },
+  { name: 'Guard House (Main Gate)', directions: 'Guard House (Main Gate)', aliases: ['Guard House - Main Gate'] },
+  { name: 'Guard House (Green Gate)', directions: 'Guard House (Green Gate)', aliases: ['Guard House - Green Gate'] },
+  { name: 'Caraga State University Library HERO Learning Commons', directions: 'Near Harrison Bridge', aliases: ['HERO Learning Commons - Second Floor (Left Wing)', 'HERO Learning Commons - Ground Floor'] }
 ];
 
 async function ensureLocationSeedMarkersTable() {
@@ -414,10 +446,49 @@ async function seedLocationListOnce(seedKey, names, isPickupLocation) {
 
   await db.execute('INSERT INTO ASA_LOCATION_SEED_MARKERS (seedKey) VALUES (?)', [seedKey]);
 }
- 
+
+async function syncAdminPickupLocations() {
+  const seedKey = 'asa-admin-pickup-locations-v2';
+  const [markers] = await db.execute('SELECT seedKey FROM ASA_LOCATION_SEED_MARKERS WHERE seedKey = ? LIMIT 1', [seedKey]);
+  if (markers.length) return;
+
+  for (const location of DEFAULT_PICKUP_LOCATION_DETAILS) {
+    let [[saved]] = await db.execute(
+      'SELECT locationID, photoData FROM STORAGE_LOCATIONS WHERE isPickupLocation = 1 AND LOWER(TRIM(storageName)) = LOWER(TRIM(?)) LIMIT 1',
+      [location.name]
+    );
+    let savedPhoto = saved?.photoData || null;
+
+    if (!saved || !savedPhoto) {
+      for (const alias of location.aliases) {
+        const [[candidate]] = await db.execute(
+          'SELECT locationID, photoData FROM STORAGE_LOCATIONS WHERE isPickupLocation = 1 AND LOWER(TRIM(storageName)) = LOWER(TRIM(?)) LIMIT 1',
+          [alias]
+        );
+        if (!candidate) continue;
+        if (!saved) saved = candidate;
+        if (!savedPhoto && candidate.photoData) savedPhoto = candidate.photoData;
+      }
+    }
+
+    if (saved) {
+      await db.execute('UPDATE STORAGE_LOCATIONS SET storageName = ?, building = ?, photoData = COALESCE(photoData, ?), isActive = 1, isPickupLocation = 1 WHERE locationID = ?', [location.name, location.directions, savedPhoto, saved.locationID]);
+    } else {
+      await db.execute('INSERT INTO STORAGE_LOCATIONS (storageName, building, photoData, isActive, isPickupLocation) VALUES (?, ?, ?, 1, 1)', [location.name, location.directions, savedPhoto]);
+    }
+  }
+
+  const retiredAliases = DEFAULT_PICKUP_LOCATION_DETAILS.flatMap(location => location.aliases);
+  for (const alias of retiredAliases) {
+    await db.execute('UPDATE STORAGE_LOCATIONS SET isActive = 0, isPickupLocation = 0 WHERE LOWER(TRIM(storageName)) = LOWER(TRIM(?))', [alias]);
+  }
+  await db.execute('INSERT INTO ASA_LOCATION_SEED_MARKERS (seedKey) VALUES (?)', [seedKey]);
+}
 async function ensureDatabaseColumns() {
   await db.execute("CREATE TABLE IF NOT EXISTS REPORT_RESERVATIONS (id INT NOT NULL AUTO_INCREMENT PRIMARY KEY,userID INT NOT NULL,itemType VARCHAR(5) NOT NULL,used BOOLEAN NOT NULL DEFAULT 0,createdAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP)");
   try{await db.execute('ALTER TABLE REPORT_RESERVATIONS ADD COLUMN used BOOLEAN NOT NULL DEFAULT 0')}catch(e){if(e.code!=='ER_DUP_FIELDNAME')throw e}
+  try{await db.execute('ALTER TABLE REPORT_RESERVATIONS ADD COLUMN requestKey VARCHAR(80) NULL')}catch(e){if(e.code!=='ER_DUP_FIELDNAME')throw e}
+  try{await db.execute('ALTER TABLE REPORT_RESERVATIONS ADD UNIQUE KEY uq_report_reservation_request (userID,requestKey)')}catch(e){if(e.code!=='ER_DUP_KEYNAME')throw e}
   await db.execute("INSERT IGNORE INTO REPORT_RESERVATIONS(id,userID,itemType,createdAt,used) SELECT itemID,userID,itemType,createdAt,1 FROM ITEMS");
   await db.execute('UPDATE REPORT_RESERVATIONS r JOIN ITEMS i ON i.itemID=r.id SET r.used=1');
 
@@ -428,6 +499,19 @@ async function ensureDatabaseColumns() {
 
   try { await db.execute('ALTER TABLE USERS ADD COLUMN authVersion INT NOT NULL DEFAULT 0'); }
   catch (err) { if (err.code !== 'ER_DUP_FIELDNAME') throw err; }
+  await db.execute(`CREATE TABLE IF NOT EXISTS OTP_VERIFICATIONS (
+    otpID INT NOT NULL AUTO_INCREMENT PRIMARY KEY, email VARCHAR(160) NOT NULL,
+    otpCode VARCHAR(64) NOT NULL, codeDigest CHAR(64) NULL,
+    expiresAt DATETIME NOT NULL, attempts INT NOT NULL DEFAULT 0,
+    createdAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP, KEY idx_otp_email (email)
+  )`);
+  try { await db.execute('ALTER TABLE OTP_VERIFICATIONS ADD COLUMN codeDigest CHAR(64) NULL'); }
+  catch (err) { if (err.code !== 'ER_DUP_FIELDNAME') throw err; }
+  await db.execute(`CREATE TABLE IF NOT EXISTS PASSWORD_RESETS (
+    resetID INT NOT NULL AUTO_INCREMENT PRIMARY KEY, email VARCHAR(160) NOT NULL UNIQUE,
+    token CHAR(64) NOT NULL UNIQUE, expiresAt DATETIME NOT NULL,
+    createdAt TIMESTAMP NOT NULL DEFAULT CURRENT_TIMESTAMP
+  )`);
   await ensureStoragePhotoColumn();
   await ensureStorageActiveColumn();
   await ensureStoragePickupTypeColumn();
@@ -442,6 +526,13 @@ async function ensureDatabaseColumns() {
   await ensureLocationSeedMarkersTable();
   await seedLocationListOnce('campus-last-seen-locations-v1', DEFAULT_LAST_SEEN_LOCATIONS, false);
   await seedLocationListOnce('asa-pickup-locations-v1', DEFAULT_PICKUP_LOCATIONS, true);
+  await syncAdminPickupLocations();
+  await db.execute(
+    `UPDATE STORAGE_LOCATIONS SET building = ?
+     WHERE isPickupLocation = 1 AND LOWER(TRIM(storageName)) = LOWER(TRIM(?))
+       AND LOWER(TRIM(building)) = LOWER(TRIM(?))`,
+    ['Near Harrison Bridge', 'Caraga State University Library HERO Learning Commons', 'In front of Batok Hall and Oval (Grounds)']
+  );
 }
 
 
@@ -491,58 +582,10 @@ function isValidUsernameFormat(username) {
   return /^[a-z0-9](?:[a-z0-9._]{1,28}[a-z0-9])$/.test(username);
 }
 
-async function ensureDefaultAdminAccount() {
-  if (String(process.env.ADMIN_BOOTSTRAP_DISABLED || '').toLowerCase() === 'true') {
-    return;
-  }
+// Administrators are provisioned explicitly.
+const defaultAdminBootstrap = Promise.resolve();
 
-  const adminLoginName = process.env.ADMIN_USERNAME || 'ccis_admin';
-  const adminDisplayName = process.env.ADMIN_DISPLAY_NAME || 'CCIS Admin';
-  const adminEmail = process.env.ADMIN_EMAIL || 'admin@carsu.edu.ph';
-  const adminPassword = process.env.ADMIN_PASSWORD || 'admin123';
-  const passwordHash = await bcrypt.hash(adminPassword, 10);
-
-  try {
-    const [admins] = await db.execute(
-      `SELECT userID FROM USERS
-       WHERE LOWER(email) = LOWER(?)
-          OR LOWER(userName) = LOWER(?)
-          OR userName = ?
-          OR LOWER(REPLACE(REPLACE(REPLACE(userName, ' ', ''), '_', ''), '.', '')) = ?
-       LIMIT 1`,
-      [adminEmail, adminDisplayName, normalizeUsername(adminLoginName), compactUsername(adminLoginName)]
-    );
-
-    if (admins.length) {
-      const shouldResetPassword = String(process.env.ADMIN_FORCE_PASSWORD_RESET || '').toLowerCase() === 'true';
-      const passwordSql = shouldResetPassword ? ', password = ?' : '';
-      const params = shouldResetPassword
-        ? [adminDisplayName, adminEmail, passwordHash, admins[0].userID]
-        : [adminDisplayName, adminEmail, admins[0].userID];
-
-      await db.execute(
-        `UPDATE USERS
-         SET userName = ?, email = ?${passwordSql}, role = 'Admin', userStatus = 'active'
-         WHERE userID = ?`,
-        params
-      );
-    } else {
-      await db.execute(
-        `INSERT INTO USERS (userName, email, password, role, userStatus)
-         VALUES (?, ?, ?, 'Admin', 'active')`,
-        [adminDisplayName, adminEmail, passwordHash]
-      );
-    }
-  } catch (err) {
-    console.warn('Could not ensure default admin account:', err.message);
-  }
-}
-
-const defaultAdminBootstrap = ensureDefaultAdminAccount();
-
-/* ================= AUTH ================= */
-
-app.post('/api/login', async (req, res) => {
+app.post('/api/login', limitRequests('login', 20, 15), async (req, res) => {
   const identifier = String(req.body.identifier || req.body.email || '').trim();
   const { password } = req.body;
 
@@ -557,9 +600,8 @@ app.post('/api/login', async (req, res) => {
           OR LOWER(userName) = LOWER(?)
           OR userName = ?
           OR LOWER(REPLACE(REPLACE(REPLACE(userName, ' ', ''), '_', ''), '.', '')) = ?
-          OR (? = 1 AND LOWER(role) IN ('admin', 'administrator'))
        LIMIT 1`,
-      [identifier, identifier, normalizeUsername(identifier), compactUsername(identifier), isAdminLoginAlias(identifier) ? 1 : 0]
+      [identifier, identifier, normalizeUsername(identifier), compactUsername(identifier)]
     );
 
    if (users.length === 0)
@@ -571,19 +613,7 @@ app.post('/api/login', async (req, res) => {
 const user = users[0];
 const role = isAdminRole(user.role) ? "Admin" : user.role;
 
-/* ================= USER STATUS CHECK ================= */
 
-if (!isAdminRole(user.role) && user.userStatus === "pending") {
-  return res.status(403).json({
-    error: "Please verify your email first."
-  });
-}
-
-if (user.userStatus === "suspended") {
-  return res.status(403).json({
-    error: "Your account has been suspended."
-  });
-}
 
 const match = await bcrypt.compare(password, user.password);
 
@@ -593,6 +623,10 @@ const match = await bcrypt.compare(password, user.password);
         ...(isAdminRole(user.role) && isAdminLoginAlias(identifier) ? { code: "ADMIN_LOGIN_REQUIRED" } : {})
       });
 
+    if (user.userStatus === 'pending' && ['Student', 'Staff'].includes(user.role)) {
+      return res.status(403).json({ error: 'Please verify your email first.', code: 'VERIFICATION_REQUIRED' });
+    }
+    if (user.userStatus !== 'active') return res.status(401).json({ error: 'Invalid credentials' });
     if (String(user.role || '').trim().toLowerCase() === 'visitor') {
       return res.status(403).json({ error: 'Visitor accounts are no longer supported. Please contact an administrator for help.', code: 'VISITOR_DISABLED' });
     }
@@ -615,11 +649,18 @@ const match = await bcrypt.compare(password, user.password);
     });
 
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: 'The request could not be completed.' });
   }
 });
 
 /* ================= POST ITEM ================= */
+
+app.post('/api/logout', authenticateToken, async (req, res) => {
+  try {
+    await db.execute('UPDATE USERS SET authVersion = authVersion + 1 WHERE userID = ?', [req.user.userID]);
+    realtime.disconnectUser(req.user.userID); res.json({ message: 'Signed out.' });
+  } catch { res.status(503).json({ error: 'Could not revoke the session.' }); }
+});
 
 app.post('/api/items/post', authenticateToken, async (req, res) => {
   const {
@@ -642,6 +683,8 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
     if (!pickup) return res.status(400).json({ error: 'Choose a current pick-up location.' });
   }
   const userID = req.user.userID;
+  const requestKey = String(req.body.requestKey || '').trim();
+  if (requestKey && !/^[A-Za-z0-9_-]{16,80}$/.test(requestKey)) return res.status(400).json({ error: 'Invalid report request key.' });
   let cleanItemPhoto = itemPhotoData || null;
 
   if (cleanItemPhoto && cleanItemPhoto.length > 6_000_000) {
@@ -657,20 +700,66 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
   let reportConnection;
   try {
     let reservationID=req.body.reservationID;
+    if (requestKey) {
+      let [[savedReservation]] = await db.execute(
+        'SELECT id,itemType FROM REPORT_RESERVATIONS WHERE userID=? AND requestKey=?',
+        [userID, requestKey]
+      );
+      if (!savedReservation) {
+        try {
+          const [reserved] = await db.execute(
+            'INSERT INTO REPORT_RESERVATIONS(userID,itemType,requestKey) VALUES(?,?,?)',
+            [userID, itemType, requestKey]
+          );
+          reservationID = reserved.insertId;
+        } catch (error) {
+          if (error.code !== 'ER_DUP_ENTRY') throw error;
+          [[savedReservation]] = await db.execute(
+            'SELECT id,itemType FROM REPORT_RESERVATIONS WHERE userID=? AND requestKey=?',
+            [userID, requestKey]
+          );
+          if (!savedReservation) throw error;
+        }
+      }
+      if (savedReservation) {
+        if (savedReservation.itemType !== itemType) return res.status(409).json({ error: 'This report request was already used for a different item type.' });
+        reservationID = savedReservation.id;
+      }
+    }
+    if(!reservationID){const [r]=await db.execute('INSERT INTO REPORT_RESERVATIONS(userID,itemType) VALUES(?,?)',[userID,itemType]);reservationID=r.insertId;}
+    const [[reservation]]=await db.execute('SELECT id,createdAt,used,itemType FROM REPORT_RESERVATIONS WHERE id=? AND userID=?',[reservationID,userID]);
+    if(!reservation || reservation.itemType !== itemType)return res.status(400).json({error:'Invalid report reservation.'});
+    const [[existing]]=await db.execute('SELECT itemID,itemType,createdAt FROM ITEMS WHERE itemID=? AND userID=?',[reservationID,userID]);
+    if(existing){
+      if (requestKey && existing.itemType === itemType) return res.status(200).json({message:'This report was already submitted.',alreadySubmitted:true,itemID:existing.itemID,reportCode:reportCode(existing)});
+      return res.status(409).json({error:'This report ID has already been submitted.'});
+    }
+    if (reservation.used) {
+      const error = new Error('This report is still being submitted. Please wait and try again.');
+      error.status = 409;
+      error.code = 'REPORT_SUBMISSION_IN_PROGRESS';
+      throw error;
+    }
     uploadedPhoto = await media.photo(cleanItemPhoto, 'items');
     cleanItemPhoto = uploadedPhoto?.url || null;
-    if(!reservationID){const [r]=await db.execute('INSERT INTO REPORT_RESERVATIONS(userID,itemType) VALUES(?,?)',[userID,itemType]);reservationID=r.insertId;}
-    const [[reservation]]=await db.execute('SELECT id,createdAt FROM REPORT_RESERVATIONS WHERE id=? AND userID=? AND itemType=?',[reservationID,userID,itemType]);
-    if(!reservation)return res.status(400).json({error:'Invalid report reservation.'});
-    const [[existing]]=await db.execute('SELECT itemID FROM ITEMS WHERE itemID=?',[reservationID]);
-    if(existing)return res.status(409).json({error:'This report ID has already been submitted.'});
     reportConnection=await db.getConnection();await reportConnection.beginTransaction();
     const [claimed]=await reportConnection.execute('UPDATE REPORT_RESERVATIONS SET used=1 WHERE id=? AND userID=? AND used=0',[reservation.id,userID]);
-    if(!claimed.affectedRows){const error=new Error('This report ID has already been submitted.');error.status=409;throw error;}
+    if(!claimed.affectedRows){
+      await reportConnection.rollback();
+      reportConnection.release();
+      reportConnection=null;
+      if (uploadedPhoto) await media.destroy(uploadedPhoto).catch(() => console.warn('Could not remove duplicate item upload'));
+      const [[alreadySaved]] = await db.execute('SELECT itemID,itemType,createdAt FROM ITEMS WHERE itemID=? AND userID=?',[reservation.id,userID]);
+      if (alreadySaved && alreadySaved.itemType === itemType) return res.status(200).json({message:'This report was already submitted.',alreadySubmitted:true,itemID:alreadySaved.itemID,reportCode:reportCode(alreadySaved)});
+      const error=new Error('This report is already being submitted. Please wait; it will only be sent once.');
+      error.status=409;
+      error.code='REPORT_SUBMISSION_IN_PROGRESS';
+      throw error;
+    }
     const [result] = await reportConnection.execute(`
       INSERT INTO ITEMS
       (itemID, createdAt, userID, title, description, dateOccured, itemType, categoryID, locationID, locationDetail, itemPhotoData, finderName, finderContact, itemStatus)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'pending')
+      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 'approved')
     `, [
       reservation.id, reservation.createdAt, userID,
       title,
@@ -682,6 +771,9 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
       locationDetail,
       cleanItemPhoto, itemType==='found'?finderName:null, itemType==='found'?finderContact:null
     ]);
+    const safety = require('./item-safety');
+    const screening = safety.screeningReason(title, description);
+    if (screening) await safety.notifyScreening(reportConnection, result.insertId, title, screening);
     await reportConnection.commit();reportConnection.release();reportConnection=null;
     itemSaved = true;
     const [[savedReport]]=await db.execute('SELECT itemID,itemType,createdAt FROM ITEMS WHERE itemID=?',[result.insertId]);
@@ -717,6 +809,7 @@ await Promise.all(admins.map(admin => db.execute(`
 
     realtime.emitToAll('items-changed', { reason: 'item-posted', itemID: result.insertId });
     realtime.emitToRole('admin', 'admin-data-changed', { reason: 'item-posted', itemID: result.insertId });
+    if (screening) realtime.emitToRole('admin', 'notifications-changed', { reason: 'item-screening', itemID: result.insertId });
     realtime.emitToUser(userID, 'notifications-changed', { reason: 'item-posted', itemID: result.insertId });
 
     res.status(201).json({
@@ -727,10 +820,10 @@ await Promise.all(admins.map(admin => db.execute(`
   } catch (err) {
     if(reportConnection){await reportConnection.rollback();reportConnection.release();}
     if (uploadedPhoto && !itemSaved) await media.destroy(uploadedPhoto).catch(() => console.warn("Could not remove unused item upload"));
-    console.error("POST ITEM ERROR:", err);
+    console.error("POST ITEM ERROR:");
     res.status(err.status || 500).json({
       error: err.status ? err.message : "Failed to post item.",
-      details: err.message
+      code: err.code || null
     });
   }
 });
@@ -759,93 +852,32 @@ app.get('/api/claims/:id/attachment', authenticateToken, async (req, res) => {
 });
 
 app.post('/api/claims', authenticateToken, async (req, res) => {
-  const { itemID, proof, attachmentData } = req.body;
-  if (typeof proof !== "string" || !proof.trim() || proof.length > 300) return res.status(400).json({ error: "Describe your evidence in 1–300 characters." });
-  const userID = req.user.userID;
-  const isAdmin = String(req.user.role || "").toLowerCase() === "admin";
-
+  if (!['student','staff'].includes(String(req.user.role).toLowerCase())) return res.status(403).json({ error: 'Only students and staff can submit claims.' });
+  const { itemID, proof, attachmentData } = req.body || {};
+  if (!Number.isSafeInteger(Number(itemID)) || Number(itemID) < 1 || typeof proof !== 'string' || !proof.trim() || proof.length > 300)
+    return res.status(400).json({ error: 'Provide a valid item and evidence in 1–300 characters.' });
+  let attachment, saved = false;
   try {
-    if (isAdmin) {
-      await db.execute(`
-        INSERT INTO NOTIFICATIONS (userID, itemID, message, createdAt)
-        SELECT
-          ?,
-          c.itemID,
-          CONCAT(u.userName, ' requested to claim ', i.itemType, ' item: "', i.title, '".'),
-          c.createdAt
-        FROM CLAIMS c
-        JOIN USERS u ON c.userID = u.userID
-        JOIN ITEMS i ON c.itemID = i.itemID
-        WHERE c.userID <> ?
-          AND NOT EXISTS (
-            SELECT 1
-            FROM NOTIFICATIONS n
-            WHERE n.userID = ?
-              AND n.itemID = c.itemID
-              AND n.message = CONCAT(u.userName, ' requested to claim ', i.itemType, ' item: "', i.title, '".')
-          )
-      `, [userID, userID, userID]);
+    if (attachmentData) {
+      attachment = await media.upload(attachmentData, 'claims', true);
+      delete attachment.url;
     }
-    const [claimants] = await db.execute(
-      `SELECT userName, email FROM USERS WHERE userID = ?`,
-      [userID]
-    );
-    const [items] = await db.execute(
-      `SELECT title, itemType, resolvedAt FROM ITEMS WHERE itemID = ?`,
-      [itemID]
-    );
-
-    if (!items.length) return res.status(404).json({ error: 'Item not found.' });
-    if (items[0].resolvedAt) return res.status(409).json({ error: 'This item has been resolved and archived.' });
-
-    const claimantName = claimants[0]?.userName || 'Someone';
-    const itemTitle = items[0]?.title || 'an item';
-    const itemType = items[0]?.itemType || 'item';
-
-    let attachment;
-    try {
-      if (attachmentData) {
-        attachment = await media.upload(attachmentData, 'claims', true);
-        delete attachment.url;
-      }
-      await db.execute(`
-        INSERT INTO CLAIMS (userID, itemID, proof, claimStatus, attachment)
-        VALUES (?, ?, ?, 'pending', ?)
-      `, [userID, itemID, proof || '', attachment ? JSON.stringify(attachment) : null]);
-    } catch (err) {
-      if (attachment) await media.destroy(attachment).catch(() => console.warn('Could not remove unused claim upload'));
-      throw err;
-    }
-
-    await db.execute(`
-      INSERT INTO NOTIFICATIONS (userID, itemID, message)
-      VALUES (?, ?, ?)
-    `, [
-      userID,
-      itemID,
-      `Your claim request for "${itemTitle}" has been submitted.`
-    ]);
-
-    const [admins] = await db.execute(
-      `SELECT userID FROM USERS WHERE LOWER(role) = 'admin' AND userID <> ?`,
-      [userID]
-    );
-    await Promise.all(admins.map(admin => db.execute(`
-      INSERT INTO NOTIFICATIONS (userID, itemID, message)
-      VALUES (?, ?, ?)
-    `, [
-      admin.userID,
-      itemID,
-      `${claimantName} requested to claim ${itemType} item: "${itemTitle}".`
-    ])));
-
+    const { item } = await require('./claim-integrity').createClaim(db, {
+      itemID, userID: req.user.userID, proof: proof.trim(), attachment: attachment && JSON.stringify(attachment)
+    });
+    saved = true;
+    const [admins] = await db.execute("SELECT userID FROM USERS WHERE LOWER(role) IN ('admin','administrator') AND userStatus = 'active'").catch(() => [[]]);
+    await Promise.all([req.user.userID, ...admins.map(a => a.userID)].map(id => db.execute(
+      'INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)',
+      [id, itemID, String(id) === String(req.user.userID) ? 'Your claim request for "' + item.title + '" has been submitted.' :
+        req.user.userName + ' requested to claim found item: "' + item.title + '".']
+    ))).catch(() => console.warn('Claim notification delivery failed.'));
     realtime.emitToRole('admin', 'claims-changed', { reason: 'claim-submitted', itemID });
-    realtime.emitToUser(userID, 'notifications-changed', { reason: 'claim-submitted', itemID });
-
-    res.json({ message: "Claim submitted" });
-
+    realtime.emitToUser(req.user.userID, 'notifications-changed', { reason: 'claim-submitted', itemID });
+    res.status(201).json({ message: 'Claim submitted' });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    if (attachment && !saved) await media.destroy(attachment).catch(() => {});
+    res.status(err.status === 409 ? 409 : 503).json({ error: err.status === 409 ? err.message : 'Could not submit the claim.' });
   }
 });
 
@@ -869,7 +901,7 @@ app.post('/api/appeals', authenticateToken, async (req, res) => {
 
   try {
     const [items] = await db.execute(
-      'SELECT title FROM ITEMS WHERE itemID = ?',
+      "SELECT title FROM ITEMS WHERE itemID = ? AND itemStatus IN ('approved','pending') AND resolvedAt IS NULL",
       [itemID]
     );
     const [users] = await db.execute(
@@ -917,8 +949,8 @@ app.post('/api/appeals', authenticateToken, async (req, res) => {
     res.json({ message: "Appeal submitted" });
 
   } catch (err) {
-    console.error('APPEAL ERROR:', err);
-    res.status(err.status || 500).json({ error: err.message });
+    console.error('APPEAL ERROR:');
+    res.status(err.status || 500).json({ error: 'The request could not be completed.' });
   }
 });
 /* ================= SERVER ================= */
@@ -939,76 +971,46 @@ app.get('/api/items/stats', async (req, res) => {
       totalClaimed: Number(stats?.totalClaimed || 0)
     });
   } catch (err) {
-    console.error('ITEM STATS ERROR:', err);
+    console.error('ITEM STATS ERROR:');
     res.status(500).json({
-      error: 'Could not fetch item statistics.',
-      details: err.message
+      error: 'Could not fetch item statistics.'
     });
   }
 });
 app.get('/api/items/browse', async (req, res) => {
+  const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+  const offset = Math.min(1000000, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
   try {
-    const [items] = await db.execute(`
-      SELECT
-        i.itemID,
-        i.userID,
-        i.title,
-        i.description,
-        i.itemType,
-        i.categoryID,
-        i.locationID,
-        i.locationDetail,
-        i.itemPhotoData,
-        sl.storageName AS locationName,
-        i.dateOccured,
-        i.createdAt,
-        i.editedAt,
-        i.itemStatus,
-        c.categoryName,
-        sl.photoData AS locationPhoto,
-        u.userName AS reporterName,
-        u.role AS reporterRole
-      FROM ITEMS i
-      LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
+    const [items] = await db.execute(`SELECT i.itemID, i.title, i.description, i.itemType,
+      i.categoryID, i.locationID, i.locationDetail, i.itemPhotoData, sl.storageName AS locationName,
+      i.dateOccured, i.createdAt, i.editedAt, i.itemStatus, c.categoryName, sl.photoData AS locationPhoto
+      FROM ITEMS i LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
-      LEFT JOIN USERS u ON i.userID = u.userID
-      WHERE i.itemStatus IN ('pending', 'approved')
-        AND i.resolvedAt IS NULL
-      ORDER BY i.createdAt DESC
-    `);
-
-    res.json(items.map(item=>({...item,reportCode:reportCode(item)})));
-
-  } catch (err) {
-    console.error("BROWSE ITEMS ERROR:", err);
-
-    res.status(500).json({
-      error: "Could not fetch items.",
-      details: err.message
-    });
-  }
+      WHERE i.itemStatus IN ('approved','pending') AND i.resolvedAt IS NULL
+      ORDER BY i.createdAt DESC, i.itemID DESC LIMIT ? OFFSET ?`, [limit, offset]);
+    res.json(items.map(item => ({ ...item, reportCode: reportCode(item), reporterName: 'ASA member' })));
+  } catch { res.status(503).json({ error: 'Could not fetch items.' }); }
 });
 
 app.get('/api/items/archive', authenticateToken, async (req, res) => {
   try {
     const [items] = await db.execute(`
       SELECT
-        i.itemID, i.userID, i.title, i.description, i.itemType,
+        i.itemID, i.title, i.description, i.itemType,
         i.categoryID, i.locationID, i.locationDetail, i.itemPhotoData,
         sl.storageName AS locationName, i.dateOccured, i.createdAt, i.editedAt,
         i.itemStatus, i.resolvedAt, c.categoryName, sl.photoData AS locationPhoto,
-        u.userName AS reporterName, u.role AS reporterRole
+        'ASA member' AS reporterName, NULL AS reporterRole
       FROM ITEMS i
       LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
-      LEFT JOIN USERS u ON i.userID = u.userID
-      WHERE (i.resolvedAt IS NOT NULL OR i.itemStatus = 'resolved')
+      WHERE (i.resolvedAt IS NOT NULL OR i.itemStatus = 'resolved') AND i.itemStatus IN ('approved','pending','claimed','resolved')
       ORDER BY i.resolvedAt DESC, i.createdAt DESC
     `);
 
     res.json(items.map(item => ({ ...item, reportCode: reportCode(item) })));
   } catch (err) {
-    console.error('ARCHIVE ITEMS ERROR:', err);
+    console.error('ARCHIVE ITEMS ERROR:');
     res.status(500).json({ error: 'Could not fetch archived items.' });
   }
 });
@@ -1044,8 +1046,8 @@ app.get('/api/items/my', authenticateToken, async (req, res) => {
 
     res.json(items.map(item=>({...item,reportCode:reportCode(item)})));
   } catch (err) {
-    console.error('MY POSTS ERROR:', err);
-    res.status(500).json({ error: 'Could not fetch your posts.', details: err.message });
+    console.error('MY POSTS ERROR:');
+    res.status(500).json({ error: 'Could not fetch your posts.' });
   }
 });
 
@@ -1081,8 +1083,8 @@ app.put('/api/items/my/:id', authenticateToken, async (req, res) => {
 
     res.json({ message: 'Post updated successfully.', editedAt: new Date().toISOString() });
   } catch (err) {
-    console.error('UPDATE MY POST ERROR:', err);
-    res.status(500).json({ error: 'Could not update your post.', details: err.message });
+    console.error('UPDATE MY POST ERROR:');
+    res.status(500).json({ error: 'Could not update your post.' });
   }
 });
 
@@ -1107,8 +1109,8 @@ app.delete('/api/items/my/:id', authenticateToken, async (req, res) => {
 
     res.json({ message: 'Post deleted successfully.' });
   } catch (err) {
-    console.error('DELETE MY POST ERROR:', err);
-    res.status(500).json({ error: 'Could not delete your post.', details: err.message });
+    console.error('DELETE MY POST ERROR:');
+    res.status(500).json({ error: 'Could not delete your post.' });
   }
 });
 
@@ -1124,10 +1126,9 @@ app.get('/api/categories', async (req, res) => {
 
     res.json(categories);
   } catch (err) {
-    console.error("CATEGORIES ERROR:", err);
+    console.error("CATEGORIES ERROR:");
     res.status(500).json({
-      error: "Could not fetch categories.",
-      details: err.message
+      error: "Could not fetch categories."
     });
   }
 });
@@ -1143,10 +1144,9 @@ app.get('/api/locations', async (req, res) => {
 
     res.json(locations);
   } catch (err) {
-    console.error("LOCATIONS ERROR:", err);
+    console.error("LOCATIONS ERROR:");
     res.status(500).json({
-      error: "Could not fetch locations.",
-      details: err.message
+      error: "Could not fetch locations."
     });
   }
 });
@@ -1199,7 +1199,7 @@ app.post('/api/locations', authenticateAdmin, async (req, res) => {
     realtime.emitToAll('locations-changed', { action: 'added', locationID });
     res.status(201).json(location);
   } catch (err) {
-    console.error('LOCATION CREATE ERROR:', err);
+    console.error('LOCATION CREATE ERROR:');
     res.status(500).json({ error: 'Could not save the location.' });
   }
 });
@@ -1219,7 +1219,7 @@ app.delete('/api/locations/:locationID', authenticateAdmin, async (req, res) => 
     realtime.emitToAll('locations-changed', { action: 'removed', locationID });
     res.json({ message: 'Location removed from active options.' });
   } catch (err) {
-    console.error('LOCATION REMOVE ERROR:', err);
+    console.error('LOCATION REMOVE ERROR:');
     res.status(500).json({ error: 'Could not remove the location.' });
   }
 });
@@ -1261,7 +1261,7 @@ app.post('/api/pickup-locations', authenticateAdmin, async (req, res) => {
     realtime.emitToAll('locations-changed', { action: 'pickup-added', locationID });
     res.status(201).json(location);
   } catch (err) {
-    console.error('PICKUP LOCATION CREATE ERROR:', err);
+    console.error('PICKUP LOCATION CREATE ERROR:');
     res.status(500).json({ error: 'Could not save the pick-up location.' });
   }
 });
@@ -1281,17 +1281,18 @@ app.delete('/api/pickup-locations/:locationID', authenticateAdmin, async (req, r
     realtime.emitToAll('locations-changed', { action: 'pickup-removed', locationID });
     res.json({ message: 'Pick-up location removed from active options.' });
   } catch (err) {
-    console.error('PICKUP LOCATION REMOVE ERROR:', err);
+    console.error('PICKUP LOCATION REMOVE ERROR:');
     res.status(500).json({ error: 'Could not remove the pick-up location.' });
   }
 });
 
 /* ================= REGISTER WITH OTP ================= */
 
-app.post('/api/register', async (req, res) => {
+app.post('/api/register', limitRequests('register', 15, 15), async (req, res) => {
   const { name, email: submittedEmail, password, role, responsibilityAgreement, firstName, middleInitial, lastName } = req.body;
   const email = typeof submittedEmail === 'string' ? submittedEmail.trim().toLowerCase() : '';
 
+  if (!validPassword(password)) return res.status(400).json({ error: passwordError });
   const studentEmailPattern = /^[a-zA-Z]+(\.[a-zA-Z]+)+@carsu\.edu\.ph$/;
 
   if (!name || !email || !password || !role) {
@@ -1345,29 +1346,37 @@ app.post('/api/register', async (req, res) => {
       [email, userName]
     );
 
-    if (existing.length > 0) {
-      if (String(existing[0].email).toLowerCase() === String(email).toLowerCase()) {
-        return res.status(400).json({ error: "Email already registered." });
-      }
-      return res.status(400).json({ error: "Username already taken. Please use a different email or contact support." });
-    }
+    // Use the same public response for existing and new accounts.
+    if (existing.length > 0) return res.status(201).json({
+      message: 'Continue to verification. If you already have an account, log in or request a new code.', email
+    });
 
     const hashedPassword = await bcrypt.hash(password, 10);
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
+    const otp = crypto.randomInt(100000, 1000000).toString();
 
     const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
+    const codeDigest = otpDigest(email, otp);
 
-    await db.execute(`
+    const registration = await db.getConnection();
+    try {
+      await registration.beginTransaction();
+    await registration.execute(`
       INSERT INTO USERS (userName, email, password, role, userStatus, responsibilityAgreedAt)
       VALUES (?, ?, ?, ?, 'pending', NOW())
     `, [userName, email, hashedPassword, role]);
 
-    await db.execute(`
-      INSERT INTO OTP_VERIFICATIONS (email, otpCode, expiresAt)
-      VALUES (?, ?, ?)
-    `, [email, otp, expiresAt]);
+    await registration.execute(`
+      INSERT INTO OTP_VERIFICATIONS (email, otpCode, codeDigest, expiresAt)
+      VALUES (?, ?, ?, ?)
+    `, [email, "000000", codeDigest, expiresAt]);
 
-    await transporter.sendMail({
+
+      await registration.commit();
+    } catch (err) {
+      await registration.rollback().catch(() => {});
+      throw err;
+    } finally { registration.release(); }
+    try { await transporter.sendMail({
       from: ASA_EMAIL_FROM,
       to: email,
       subject: "ASA Email Verification Code",
@@ -1377,19 +1386,18 @@ app.post('/api/register', async (req, res) => {
         name,
         intro: `Welcome to ASA. Your username is ${userName}. Use this code to verify your email address and activate your lost and found account.`
       })
-    });
+    }); } catch { console.warn("Verification delivery failed. The pending account can request a new code."); }
 
     res.status(201).json({
-      message: "Account created. Please verify your email.",
-      email,
-      userName
+      message: 'Continue to verification. If you already have an account, log in or request a new code.',
+      email
     });
 
   } catch (err) {
-    console.error("REGISTER ERROR:", err);
+    console.error("Registration failed. Check service configuration.");
     res.status(500).json({
       error: "Registration failed.",
-      details: err.message
+      code: "REGISTRATION_UNAVAILABLE"
     });
   }
 });
@@ -1397,169 +1405,56 @@ app.post('/api/register', async (req, res) => {
 
 /* ================= VERIFY OTP ================= */
 
-app.post('/api/verify-otp', async (req, res) => {
-  const { email, otpCode } = req.body;
-
-  if (!email || !otpCode) {
-    return res.status(400).json({ error: "Email and OTP are required." });
-  }
-
+app.post('/api/verify-otp', limitRequests('verify', 30, 15), async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const code = String(req.body?.otpCode || '');
+  const invalid = () => res.status(400).json({ error: 'Code is invalid or expired. Request a new code.' });
+  if (!email || email.length > 160 || !/^\d{6}$/.test(code)) return invalid();
+  let c;
   try {
-    const [users] = await db.execute(
-      "SELECT * FROM USERS WHERE email = ?",
-      [email]
-    );
-
-    if (users.length === 0) {
-      return res.status(404).json({ error: "User not found." });
+    c = await db.getConnection(); await c.beginTransaction();
+    const [[user]] = await c.execute('SELECT userID, role, userStatus FROM USERS WHERE LOWER(email) = ? LIMIT 1 FOR UPDATE', [email]);
+    if (!user || user.userStatus !== 'pending' || !['Student','Staff'].includes(user.role)) { await c.rollback(); return invalid(); }
+    const [[otp]] = await c.execute('SELECT otpID, codeDigest, attempts FROM OTP_VERIFICATIONS WHERE LOWER(email) = ? AND expiresAt > UTC_TIMESTAMP() ORDER BY otpID DESC LIMIT 1 FOR UPDATE', [email]);
+    if (!otp || otp.attempts >= 5 || !otp.codeDigest) { await c.rollback(); return invalid(); }
+    if (!matchesOtp(email, code, otp.codeDigest)) {
+      await c.execute('UPDATE OTP_VERIFICATIONS SET attempts = attempts + 1 WHERE otpID = ?', [otp.otpID]);
+      await c.commit(); return invalid();
     }
-
-    const user = users[0];
-
-    if (user.userStatus === "active") {
-      return res.status(400).json({ error: "Account already verified." });
-    }
-
-    const [otps] = await db.execute(`
-      SELECT *
-      FROM OTP_VERIFICATIONS
-      WHERE email = ?
-      ORDER BY createdAt DESC
-      LIMIT 1
-    `, [email]);
-
-    if (otps.length === 0) {
-      return res.status(400).json({ error: "No OTP found. Please register again." });
-    }
-
-    const otp = otps[0];
-
-    if (otp.attempts >= 5) {
-      return res.status(400).json({ error: "Too many attempts. Please register again." });
-    }
-
-    if (new Date(otp.expiresAt) < new Date()) {
-      return res.status(400).json({ error: "OTP expired. Please request a new code." });
-    }
-
-    if (otp.otpCode !== otpCode) {
-      await db.execute(
-        "UPDATE OTP_VERIFICATIONS SET attempts = attempts + 1 WHERE otpID = ?",
-        [otp.otpID]
-      );
-
-      return res.status(400).json({ error: "Invalid OTP." });
-    }
-
-    await db.execute(
-      "UPDATE USERS SET userStatus = 'active' WHERE email = ?",
-      [email]
-    );
-
-    await db.execute(
-      "DELETE FROM OTP_VERIFICATIONS WHERE email = ?",
-      [email]
-    );
-
-    res.json({ message: "Email verified successfully. You can now login." });
-
-  } catch (err) {
-    console.error("VERIFY OTP ERROR:", err);
-    res.status(500).json({
-      error: "OTP verification failed.",
-      details: err.message
-    });
-  }
+    await c.execute("UPDATE USERS SET userStatus = 'active' WHERE userID = ? AND userStatus = 'pending'", [user.userID]);
+    await c.execute('DELETE FROM OTP_VERIFICATIONS WHERE LOWER(email) = ?', [email]);
+    await c.commit(); res.json({ message: 'Email verified successfully. You can now login.' });
+  } catch { if (c) await c.rollback().catch(() => {}); res.status(503).json({ error: 'Verification is temporarily unavailable.' }); }
+  finally { c?.release(); }
 });
 
-
-/* ================= RESEND OTP ================= */
-
-app.post('/api/resend-otp', async (req, res) => {
-  const { email } = req.body;
-
-  if (!email) {
-    return res.status(400).json({ error: "Email is required." });
-  }
-
+app.post('/api/resend-otp', limitRequests('resend', 15, 15), async (req, res) => {
+  const email = String(req.body?.email || '').trim().toLowerCase();
+  const generic = () => res.json({ message: 'If this account is pending, a new verification code will be sent.' });
+  if (!/^[^\s@]+@carsu\.edu\.ph$/i.test(email) || email.length > 160) return generic();
+  let c, code, name;
   try {
-    const [users] = await db.execute(
-      "SELECT * FROM USERS WHERE email = ?",
-      [email]
-    );
-
-    if (users.length === 0) {
-      return res.status(404).json({ error: "User not found." });
-    }
-
-    const user = users[0];
-
-    if (String(user.role || '').toLowerCase().includes('admin')) {
-      return res.status(400).json({ error: "Admin accounts do not use OTP verification." });
-    }
-
-    if (user.userStatus === "active") {
-      return res.status(400).json({ error: "Account already verified." });
-    }
-
-    const [latestOtps] = await db.execute(`
-      SELECT otpID, createdAt
-      FROM OTP_VERIFICATIONS
-      WHERE email = ?
-      ORDER BY createdAt DESC
-      LIMIT 1
-    `, [email]);
-
-    if (latestOtps.length > 0 && latestOtps[0].createdAt) {
-      const elapsedMs = Date.now() - new Date(latestOtps[0].createdAt).getTime();
-      if (elapsedMs < OTP_RESEND_COOLDOWN_MS) {
-        const retryAfterSeconds = Math.ceil((OTP_RESEND_COOLDOWN_MS - elapsedMs) / 1000);
-        return res.status(429).json({
-          error: `Please wait ${retryAfterSeconds} seconds before requesting another OTP.`,
-          retryAfterSeconds
-        });
-      }
-    }
-
-    const otp = Math.floor(100000 + Math.random() * 900000).toString();
-    const expiresAt = new Date(Date.now() + OTP_EXPIRY_MS);
-
-    await db.execute(
-      "DELETE FROM OTP_VERIFICATIONS WHERE email = ?",
-      [email]
-    );
-
-    await db.execute(`
-      INSERT INTO OTP_VERIFICATIONS (email, otpCode, expiresAt)
-      VALUES (?, ?, ?)
-    `, [email, otp, expiresAt]);
-
-    await transporter.sendMail({
-      from: ASA_EMAIL_FROM,
-      to: email,
-      subject: "ASA New Verification Code",
-      text: `Hi ${users[0].userName || 'there'}, your new ASA verification code is ${otp}. This code expires in 10 minutes.`,
-      html: buildVerificationEmail({
-        code: otp,
-        name: users[0].userName || 'there',
-        intro: 'Here is your new ASA verification code. Use it to finish activating your account.'
-      })
-    });
-
-    res.json({ message: "New OTP sent to your email." });
-
-  } catch (err) {
-    console.error("RESEND OTP ERROR:", err);
-    res.status(500).json({
-      error: "Could not resend OTP.",
-      details: err.message
-    });
-  }
+    c = await db.getConnection(); await c.beginTransaction();
+    const [[user]] = await c.execute('SELECT userName, role, userStatus FROM USERS WHERE LOWER(email) = ? LIMIT 1 FOR UPDATE', [email]);
+    if (!user || user.userStatus !== 'pending' || !['Student','Staff'].includes(user.role)) { await c.rollback(); return generic(); }
+    const [[last]] = await c.execute('SELECT createdAt FROM OTP_VERIFICATIONS WHERE LOWER(email) = ? ORDER BY otpID DESC LIMIT 1 FOR UPDATE', [email]);
+    if (last && Date.now() - new Date(last.createdAt).getTime() < OTP_RESEND_COOLDOWN_MS) { await c.rollback(); return generic(); }
+    code = crypto.randomInt(100000, 1000000).toString(); name = user.userName;
+    await c.execute('DELETE FROM OTP_VERIFICATIONS WHERE LOWER(email) = ?', [email]);
+    await c.execute("INSERT INTO OTP_VERIFICATIONS (email, otpCode, codeDigest, expiresAt) VALUES (?, '000000', ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 10 MINUTE))", [email, otpDigest(email, code)]);
+    await c.commit();
+  } catch { if (c) await c.rollback().catch(() => {}); return res.status(503).json({ error: 'Verification is temporarily unavailable.' }); }
+  finally { c?.release(); }
+  try { await transporter.sendMail({ from: ASA_EMAIL_FROM, to: email, subject: 'ASA New Verification Code',
+    text: 'Your verification code is ' + code + '. It expires in 10 minutes.',
+    html: buildVerificationEmail({ code, name }) }); }
+  catch { console.warn('Verification delivery failed.'); }
+  return generic();
 });
 
 /* ================= ADMIN LOGIN ================= */
 
-app.post('/api/admin/login', async (req, res) => {
+app.post('/api/admin/login', limitRequests('login', 20, 15), async (req, res) => {
   const { managedBy, password } = req.body;
 
   try {
@@ -1573,10 +1468,9 @@ app.post('/api/admin/login', async (req, res) => {
            OR LOWER(userName) = LOWER(?)
            OR userName = ?
            OR LOWER(REPLACE(REPLACE(REPLACE(userName, ' ', ''), '_', ''), '.', '')) = ?
-           OR ? = 1
          )
        LIMIT 1`,
-      [managedBy, managedBy, normalizeUsername(managedBy), compactUsername(managedBy), isAdminLoginAlias(managedBy) ? 1 : 0]
+      [managedBy, managedBy, normalizeUsername(managedBy), compactUsername(managedBy)]
     );
 
     if (users.length === 0)
@@ -1584,11 +1478,8 @@ app.post('/api/admin/login', async (req, res) => {
 
     const user = users[0];
 
-    if (user.userStatus === "suspended")
-      return res.status(403).json({ error: "Account suspended." });
-
     const match = await bcrypt.compare(password, user.password);
-    if (!match)
+    if (!match || user.userStatus !== 'active')
       return res.status(401).json({ error: "Invalid admin credentials" });
 
     const token = jwt.sign(
@@ -1599,11 +1490,12 @@ app.post('/api/admin/login', async (req, res) => {
 
     res.json({ token, role: "Admin", userName: user.userName, managedBy: user.userName });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: 'The request could not be completed.' });
   }
 });
 
 app.use('/api/admin', authenticateAdmin, adminRoutes);
+app.use('/api', require('./item-safety').routes({ db, realtime, authenticateToken, authenticateAdmin }));
 
 /* ================= MY CLAIMS ================= */
 
@@ -1617,6 +1509,7 @@ app.get('/api/claims/my', authenticateToken, async (req, res) => {
         (c.attachment IS NOT NULL) AS hasAttachment,
         c.createdAt,
         c.pickupLocation,
+        pickupOffice.building AS pickupLocationDirections,
         c.pickupSchedule,
         c.adminNote,
         c.retrievedAt,
@@ -1628,6 +1521,9 @@ app.get('/api/claims/my', authenticateToken, async (req, res) => {
         i.description
       FROM CLAIMS c
       JOIN ITEMS i ON c.itemID = i.itemID
+      LEFT JOIN STORAGE_LOCATIONS pickupOffice
+        ON pickupOffice.isActive = 1 AND pickupOffice.isPickupLocation = 1
+        AND LOWER(TRIM(COALESCE(pickupOffice.storageName, pickupOffice.building))) = LOWER(TRIM(c.pickupLocation))
       WHERE c.userID = ?
       ORDER BY c.createdAt DESC
     `, [userID]);
@@ -1643,7 +1539,7 @@ app.get('/api/claims/my', authenticateToken, async (req, res) => {
       };
     }));
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: 'The request could not be completed.' });
   }
 });
 
@@ -1694,7 +1590,7 @@ app.put('/api/claims/:id/retrieved', authenticateToken, async (req, res) => {
     res.json({ message: 'Pickup confirmed.', retrievedAt: updatedClaim.retrievedAt });
   } catch (err) {
     if (connection) await connection.rollback().catch(() => {});
-    res.status(500).json({ error: err.message || 'Could not confirm pickup.' });
+    res.status(500).json({ error: 'The request could not be completed.' || 'Could not confirm pickup.' });
   } finally {
     connection?.release();
   }
@@ -1704,30 +1600,15 @@ app.put('/api/claims/:id/retrieved', authenticateToken, async (req, res) => {
 
 app.get('/api/items/details/:id', async (req, res) => {
   try {
-    const [rows] = await db.execute(`
-      SELECT
-        i.*,
-        c.categoryName,
-        u.userName AS reporterName,
-        u.role AS reporterRole,
-        sl.storageName AS locationName,
-        sl.photoData AS locationPhoto
-      FROM ITEMS i
-      LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
-      LEFT JOIN USERS u ON i.userID = u.userID
+    const [rows] = await db.execute(`SELECT i.itemID, i.title, i.description, i.itemType,
+      i.categoryID, i.locationID, i.locationDetail, i.itemPhotoData, i.dateOccured, i.createdAt,
+      i.editedAt, i.itemStatus, c.categoryName, sl.storageName AS locationName, sl.photoData AS locationPhoto
+      FROM ITEMS i LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
-      WHERE i.itemID = ?
-    `, [req.params.id]);
-
-    if (rows.length === 0) return res.status(404).json({ error: "Item not found" });
-    delete rows[0].finderContact;
-    res.json({
-      ...rows[0], reportCode:reportCode(rows[0]),
-      accountUsername: normalizeUsername(rows[0].userName)
-    });
-  } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
-  }
+      WHERE i.itemID = ? AND i.itemStatus IN ('approved','pending') AND i.resolvedAt IS NULL`, [req.params.id]);
+    if (!rows.length) return res.status(404).json({ error: 'Item not found.' });
+    res.json({ ...rows[0], reportCode: reportCode(rows[0]), reporterName: 'ASA member' });
+  } catch { res.status(503).json({ error: 'Could not fetch item.' }); }
 });
 
 /* ================= CHANGE PASSWORD ================= */
@@ -1747,7 +1628,7 @@ app.get('/api/users/me', authenticateToken, async (req, res) => {
 
     res.json(rows[0]);
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: 'The request could not be completed.' });
   }
 });
 
@@ -1798,13 +1679,14 @@ app.put('/api/locations/photo', authenticateAdmin, async (req, res) => {
     res.json({ message: "Building photo saved.", locationID, storageName: cleanName, photoData });
   } catch (err) {
     if (uploadedPhoto && !photoSaved) await media.destroy(uploadedPhoto).catch(() => console.warn("Could not remove unused location upload"));
-    console.error("LOCATION PHOTO SAVE ERROR:", err);
-    res.status(err.status || 500).json({ error: err.status ? err.message : "Could not save building photo.", details: err.message });
+    console.error("LOCATION PHOTO SAVE ERROR:");
+    res.status(err.status || 500).json({ error: err.status ? err.message : "Could not save building photo." });
   }
 });
 
 app.put('/api/users/change-password', authenticateToken, async (req, res) => {
   const { currentPassword, newPassword } = req.body;
+  if (!validPassword(newPassword) || typeof currentPassword !== "string") return res.status(400).json({ error: passwordError });
   const userID = req.user.userID;
 
   try {
@@ -1815,11 +1697,12 @@ app.put('/api/users/change-password', authenticateToken, async (req, res) => {
     if (!match) return res.status(401).json({ error: "Current password is incorrect." });
 
     const hashed = await bcrypt.hash(newPassword, 10);
-    await db.execute('UPDATE USERS SET password = ? WHERE userID = ?', [hashed, userID]);
+    await db.execute('UPDATE USERS SET password = ?, authVersion = authVersion + 1 WHERE userID = ?', [hashed, userID]);
 
-    res.json({ message: "Password updated successfully." });
+    realtime.disconnectUser(userID);
+    res.json({ message: "Password updated successfully. Please log in again." });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: 'The request could not be completed.' });
   }
 });
 
@@ -1894,7 +1777,7 @@ app.put('/api/users/profile', authenticateToken, async (req, res) => {
       user: rows[0] ? { ...rows[0], accountUsername: normalizeUsername(rows[0].userName) } : null
     });
   } catch (err) {
-    res.status(err.status || 500).json({ error: err.message });
+    res.status(err.status || 500).json({ error: 'The request could not be completed.' });
   }
 });
 
@@ -1930,29 +1813,64 @@ app.get('/', (req, res) => {
   res.sendFile(path.join(clientDir, 'login/index.html'));
 });
 
+app.use('/api', (err, req, res, next) => {
+  if (res.headersSent) return next(err);
+  res.status(err.type === 'entity.too.large' ? 413 : 400).json({ error: 'Invalid request body.' });
+});
+app.use('/api', (req, res) => res.status(404).json({ error: 'API endpoint not found.' }));
+
 // Catch-all: return index for any unmatched route
 app.use((req, res) => {
   res.sendFile(path.join(clientDir, 'login/index.html'));
 });
 
+async function verifySecuritySchema() {
+  const required = {
+    USERS: ['userID','role','userStatus','authVersion','responsibilityAgreedAt'],
+    ITEMS: ['itemID','userID','resolvedAt','finderName','finderContact','foundTurnedOverAt','foundTurnoverNoticeAt','foundTurnoverAdminID'],
+    CLAIMS: ['claimID','userID','itemID','attachment','pickupLocation','pickupSchedule','adminNote','retrievedAt','approvedByUserID'],
+    OTP_VERIFICATIONS: ['otpID','email','otpCode','codeDigest','expiresAt','attempts','createdAt'],
+    PASSWORD_RESETS: ['resetID','email','token','expiresAt','createdAt'],
+    REPORT_RESERVATIONS: ['id','userID','itemType','used','requestKey'],
+    PROFILE_PRIVACY: ['userID','showRole','timeline'],
+    ITEM_CHATS: ['conversationID','itemID','userID'],
+    ITEM_CHAT_MESSAGES: ['messageID','conversationID','senderID','messageText'],
+    ISSUE_REPORTS: ['issueReportID','userID','description','status'],
+    STORAGE_LOCATIONS: ['locationID','isActive','isPickupLocation','photoData']
+  };
+  const [indexes] = await db.execute("SELECT TABLE_NAME, INDEX_NAME, NON_UNIQUE, GROUP_CONCAT(COLUMN_NAME ORDER BY SEQ_IN_INDEX) AS cols FROM information_schema.STATISTICS WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME IN ('CLAIMS','REPORT_RESERVATIONS') GROUP BY TABLE_NAME, INDEX_NAME, NON_UNIQUE");
+  const unique = (table, choices) => indexes.some(i => i.TABLE_NAME.toUpperCase() === table && !Number(i.NON_UNIQUE) && choices.includes(i.cols.toLowerCase()));
+  if (!unique('CLAIMS',['userid,itemid','itemid,userid']) || !unique('REPORT_RESERVATIONS',['userid,requestkey'])) throw new Error('Required unique indexes are missing.');
+  const [columns] = await db.execute('SELECT TABLE_NAME, COLUMN_NAME FROM information_schema.COLUMNS WHERE TABLE_SCHEMA = DATABASE()');
+  const present = new Set(columns.map(c => c.TABLE_NAME.toUpperCase() + '.' + c.COLUMN_NAME.toLowerCase()));
+  for (const [table, names] of Object.entries(required)) for (const name of names) {
+    if (!present.has(table + '.' + name.toLowerCase())) throw new Error('Database migration required: ' + table + '.' + name);
+  }
+}
+
 async function startServer() {
   try {
-    await ensureDatabaseColumns();
-    await require('./routes/profiles').initialize();
-    await chatRoutes.initialize();
-    await issueReportRoutes.initialize();
-    await require('./matching').initialize();
-    require('./matching').scan();
-    setInterval(() => require('./matching').scan(), 60000).unref();
+    // Schema changes require an explicit operator action.
+    if (process.env.ASA_RUN_LEGACY_INITIALIZATION === 'true') await ensureDatabaseColumns();
+    if (process.env.ASA_INITIALIZE_SUPPORT_TABLES === 'true') {
+      await require('./routes/profiles').initialize();
+      await chatRoutes.initialize();
+      await issueReportRoutes.initialize();
+    }
+    await verifySecuritySchema();
+    const checkTurnover = () => require('./item-safety').sweepTurnover(db, realtime).catch(() => console.error('Turnover reminder check failed.'));
+    await checkTurnover();
+    setInterval(checkTurnover, 60 * 1000).unref();
     await sweepFoundRetentionReminders();
     setInterval(sweepFoundRetentionReminders, 24 * 60 * 60 * 1000).unref();
     app.listen(PORT, () => {
       console.log(`Server running on port ${PORT}`);
     });
   } catch (err) {
-    console.error('Server startup failed:', err);
+    console.error('Server startup failed:');
     process.exit(1);
   }
 }
 
-startServer();
+if (require.main === module) startServer();
+module.exports = app;

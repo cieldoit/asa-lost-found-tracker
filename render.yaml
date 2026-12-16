@@ -20,9 +20,21 @@ services:
         value: asa_db
       - key: JWT_SECRET
         generateValue: true
-      - key: EMAIL_USER
+      - key: BREVO_API_KEY
         sync: false
-      - key: EMAIL_PASS
+      - key: BREVO_SENDER_EMAIL
+        sync: false
+      - key: CLOUDINARY_CLOUD_NAME
+        sync: false
+      - key: CLOUDINARY_API_KEY
+        sync: false
+      - key: CLOUDINARY_API_SECRET
+        sync: false
+      - key: DB_SSL
+        value: "true"
+      - key: DB_PORT
+        sync: false
+      - key: DB_SSL_CA_PATH
         sync: false
       - key: FRONTEND_URL
         sync: false

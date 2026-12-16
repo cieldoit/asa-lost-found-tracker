@@ -5,6 +5,19 @@ const db = require('../db');
 const realtime = require('../realtime');
 const deleteItem = require('../delete-item');
 
+function formatPickupSchedule(date, start, end) {
+  if (typeof date !== 'string' || !/^\d{4}-\d{2}-\d{2}$/.test(date)) return null;
+  const validTime = value => typeof value === 'string' && /^(?:[01]\d|2[0-3]):[0-5]\d$/.test(value);
+  if (!validTime(start) || (end && (!validTime(end) || end <= start))) return null;
+  const day = new Date(date + 'T00:00:00+08:00');
+  if (Number.isNaN(day.getTime())) return null;
+  const localDate = value => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Manila', year: 'numeric', month: '2-digit', day: '2-digit' }).formatToParts(value);
+  const isoDate = value => { const parts = Object.fromEntries(localDate(value).map(part => [part.type, part.value])); return `${parts.year}-${parts.month}-${parts.day}`; };
+  if (isoDate(day) !== date || date < isoDate(new Date())) return null;
+  const dateLabel = new Intl.DateTimeFormat('en-US', { timeZone: 'Asia/Manila', month: 'long', day: 'numeric', year: 'numeric' }).format(day);
+  const timeLabel = value => { const [hour, minute] = value.split(':').map(Number); return `${hour % 12 || 12}:${String(minute).padStart(2, '0')} ${hour < 12 ? 'AM' : 'PM'}`; };
+  return `${dateLabel}, ${timeLabel(start)}${end ? ' - ' + timeLabel(end) : ''} (Philippine time)`;
+}
 /* ================= ADMIN STATS ================= */
 router.get('/stats', async (req, res) => {
   try {
@@ -25,7 +38,7 @@ router.get('/stats', async (req, res) => {
       resolvedItems: stats.resolvedItems || 0
     });
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to fetch admin stats' });
   }
 });
@@ -44,7 +57,7 @@ router.get('/users', async (req, res) => {
     `);
     res.json(users);
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to fetch users' });
   }
 });
@@ -58,10 +71,11 @@ router.put('/users/:userID/status', async (req, res) => {
     if (String(user.role || '').trim().toLowerCase() === 'visitor') {
       return res.status(403).json({ error: 'This account is disabled and cannot be reactivated.' });
     }
-    await db.query(`UPDATE USERS SET userStatus = ? WHERE userID = ?`, [status, req.params.userID]);
+    await db.query(`UPDATE USERS SET userStatus = ?, authVersion = authVersion + 1 WHERE userID = ?`, [status, req.params.userID]);
+    realtime.disconnectUser(req.params.userID);
     res.json({ message: 'User status updated successfully' });
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to update user status' });
   }
 });
@@ -76,7 +90,7 @@ router.get('/items', async (req, res) => {
         i.description,
         i.itemType,
         i.itemStatus,
-        i.resolvedAt,
+        i.resolvedAt, i.foundTurnedOverAt, i.foundTurnoverNoticeAt,
         i.locationID,
         i.locationDetail,
         i.itemPhotoData,
@@ -110,67 +124,19 @@ router.get('/items', async (req, res) => {
     `);
     res.json(items);
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to fetch items' });
-  }
-});
-
-router.put('/items/:id/approve', async (req, res) => {
-  try {
-    const [items] = await db.query('SELECT userID, title FROM ITEMS WHERE itemID = ?', [req.params.id]);
-    if (items.length === 0) return res.status(404).json({ error: "Item not found." });
-    const item = items[0];
-
-    await db.query(`UPDATE ITEMS SET itemStatus = 'approved' WHERE itemID = ?`, [req.params.id]);
-
-    await db.query(`INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)`, [
-      item.userID, req.params.id,
-      `Your item "${item.title}" has been approved and is now visible.`
-    ]);
-
-    realtime.emitToUser(item.userID, 'notifications-changed', { reason: 'item-approved', itemID: req.params.id });
-    realtime.emitToAll('items-changed', { reason: 'item-approved', itemID: req.params.id });
-    realtime.emitToRole('admin', 'admin-data-changed', { reason: 'item-approved', itemID: req.params.id });
-
-    require('../matching').scan();
-    res.json({ message: 'Item approved successfully' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Failed to approve item' });
-  }
-});
-
-router.put('/items/:id/reject', async (req, res) => {
-  try {
-    const [items] = await db.query('SELECT userID, title FROM ITEMS WHERE itemID = ?', [req.params.id]);
-    if (items.length === 0) return res.status(404).json({ error: "Item not found." });
-    const item = items[0];
-
-    await db.query(`UPDATE ITEMS SET itemStatus = 'rejected' WHERE itemID = ?`, [req.params.id]);
-
-    await db.query(`INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)`, [
-      item.userID, req.params.id,
-      `Your item "${item.title}" has been rejected.`
-    ]);
-
-    realtime.emitToUser(item.userID, 'notifications-changed', { reason: 'item-rejected', itemID: req.params.id });
-    realtime.emitToAll('items-changed', { reason: 'item-rejected', itemID: req.params.id });
-    realtime.emitToRole('admin', 'admin-data-changed', { reason: 'item-rejected', itemID: req.params.id });
-
-    res.json({ message: 'Item rejected successfully' });
-  } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Failed to reject item' });
   }
 });
 
 router.put('/items/:id/resolve', async (req, res) => {
   try {
-    const [items] = await db.query('SELECT userID, title FROM ITEMS WHERE itemID = ?', [req.params.id]);
+    const [items] = await db.query('SELECT userID, title, itemStatus, resolvedAt FROM ITEMS WHERE itemID = ?', [req.params.id]);
     if (items.length === 0) return res.status(404).json({ error: "Item not found." });
     const item = items[0];
 
-    await db.query(`UPDATE ITEMS SET resolvedAt = COALESCE(resolvedAt, CURRENT_TIMESTAMP) WHERE itemID = ?`, [req.params.id]);
+    const [changed] = await db.query(`UPDATE ITEMS SET resolvedAt = CURRENT_TIMESTAMP WHERE itemID = ? AND resolvedAt IS NULL AND itemStatus IN ('approved','pending','claimed')`, [req.params.id]);
+    if (!changed.affectedRows) return res.status(409).json({ error: 'This item cannot be resolved again.' });
 
     await db.query(`INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)`, [
       item.userID, req.params.id,
@@ -183,7 +149,7 @@ router.put('/items/:id/resolve', async (req, res) => {
 
     res.json({ message: 'Item resolved successfully' });
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to resolve item' });
   }
 });
@@ -196,7 +162,7 @@ router.delete('/items/:id', async (req, res) => {
 
     res.json({ message: 'Item deleted successfully' });
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to delete item' });
   }
 });
@@ -234,72 +200,42 @@ router.get('/claims', async (req, res) => {
     `);
     res.json(claims);
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to fetch claims' });
   }
 });
 
 router.put('/claims/:id/approve', async (req, res) => {
   try {
-    const { pickupLocation, pickupSchedule, adminNote } = req.body || {};
+    const { pickupLocation, pickupDate, pickupStartTime, pickupEndTime, adminNote } = req.body || {};
+    const pickupSchedule = formatPickupSchedule(pickupDate, pickupStartTime, pickupEndTime);
     if (!pickupSchedule || !pickupLocation) {
       return res.status(400).json({ error: 'Choose a current pick-up location and enter a pickup schedule.' });
     }
     const [activeLocations] = await db.query(
-      'SELECT locationID FROM STORAGE_LOCATIONS WHERE isActive = 1 AND isPickupLocation = 1 AND LOWER(TRIM(COALESCE(storageName, building))) = LOWER(TRIM(?)) LIMIT 1',
+      'SELECT locationID, storageName, building FROM STORAGE_LOCATIONS WHERE isActive = 1 AND isPickupLocation = 1 AND LOWER(TRIM(COALESCE(storageName, building))) = LOWER(TRIM(?)) LIMIT 1',
       [pickupLocation]
     );
     if (!activeLocations.length) {
       return res.status(400).json({ error: 'Choose a current pick-up location and enter a pickup schedule.' });
     }
+    const pickupOffice = activeLocations[0];
+    const pickupLabel = pickupOffice.building && pickupOffice.building !== pickupOffice.storageName
+      ? pickupOffice.storageName + ' - ' + pickupOffice.building
+      : pickupOffice.storageName || pickupLocation;
 
-    const [claims] = await db.query(`
-      SELECT
-        c.userID,
-        c.itemID,
-        i.title,
-        i.userID AS ownerID,
-        COALESCE(sl.storageName, i.locationDetail, 'Campus') AS pickupLocationSource
-      FROM CLAIMS c
-      JOIN ITEMS i ON c.itemID = i.itemID
-      LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
-      WHERE c.claimID = ?
-    `, [req.params.id]);
-
-    if (claims.length === 0) return res.status(404).json({ error: "Claim not found." });
-    const claim = claims[0];
-
-    await db.query(`
-      UPDATE CLAIMS
-      SET claimStatus = 'approved', pickupLocation = ?, pickupSchedule = ?, adminNote = ?, approvedByUserID = ?, retrievedAt = NULL
-      WHERE claimID = ?
-    `, [pickupLocation, pickupSchedule, adminNote || '', req.user.userID, req.params.id]);
-
-    await db.query(`UPDATE ITEMS SET itemStatus = 'claimed' WHERE itemID = ?`, [claim.itemID]);
-
-    await db.query(`INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)`, [
-      claim.userID,
-      claim.itemID,
-      `Your claim for "${claim.title}" has been approved. Please go to ${pickupLocation} on ${pickupSchedule} for verification and pickup.${adminNote ? ` Note: ${adminNote}` : ''}`
-    ]);
-
-    if (claim.ownerID !== claim.userID) {
-      await db.query(`INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)`, [
-        claim.ownerID,
-        claim.itemID,
-        `Your item "${claim.title}" has an approved claim and is ready for claimant verification.`
-      ]);
-    }
-
+    const claim = await require('../claim-integrity').approveClaim(db, req.params.id, {
+      location: pickupLocation, schedule: pickupSchedule, note: String(adminNote || '').slice(0,2000),
+      adminID: req.user.userID, label: pickupLabel
+    });
     realtime.emitToUser(claim.userID, 'notifications-changed', { reason: 'claim-approved', itemID: claim.itemID });
-    if (claim.ownerID !== claim.userID) realtime.emitToUser(claim.ownerID, 'notifications-changed', { reason: 'claim-approved-owner', itemID: claim.itemID });
+    realtime.emitToUser(claim.ownerID, 'notifications-changed', { reason: 'claim-approved', itemID: claim.itemID });
     realtime.emitToAll('items-changed', { reason: 'claim-approved', itemID: claim.itemID });
     realtime.emitToRole('admin', 'claims-changed', { reason: 'claim-approved', itemID: claim.itemID });
 
     res.json({ message: 'Claim approved successfully' });
   } catch (err) {
-    console.error(err);
-    res.status(500).json({ message: 'Failed to approve claim' });
+    res.status(err.status || 503).json({ error: err.status ? err.message : 'Failed to approve claim' });
   }
 });
 
@@ -317,11 +253,12 @@ router.put('/claims/:id/reject', async (req, res) => {
     if (claims.length === 0) return res.status(404).json({ error: "Claim not found." });
     const claim = claims[0];
 
-    await db.query(`
+    const [updated] = await db.query(`
       UPDATE CLAIMS
       SET claimStatus = 'rejected', adminNote = ?
-      WHERE claimID = ?
-    `, [adminNote || '', req.params.id]);
+      WHERE claimID = ? AND claimStatus = 'pending'
+    `, [String(adminNote || '').slice(0,2000), req.params.id]);
+    if (!updated.affectedRows) return res.status(409).json({ error: 'This claim is no longer pending.' });
 
     await db.query(`INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)`, [
       claim.userID,
@@ -334,7 +271,7 @@ router.put('/claims/:id/reject', async (req, res) => {
 
     res.json({ message: 'Claim rejected successfully' });
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to reject claim' });
   }
 });
@@ -363,7 +300,7 @@ router.get('/appeals', async (req, res) => {
     `);
     res.json(appeals);
   } catch (err) {
-    console.error(err);
+    console.error('An application operation failed.');
     res.status(500).json({ message: 'Failed to fetch item reports' });
   }
 });

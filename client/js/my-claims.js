@@ -76,6 +76,7 @@
         addText(card, 'p', 'asa-claim-description', claim.description || 'No item description provided.');
         const pickup = claim.pickupLocation || 'Pickup location will be provided after approval.';
         addText(card, 'p', 'asa-claim-detail', 'Pickup location: ' + pickup);
+        if (claim.pickupLocationDirections && claim.pickupLocationDirections !== pickup) addText(card, 'p', 'asa-claim-detail', 'Location directions: ' + claim.pickupLocationDirections);
         if (claim.pickupSchedule) addText(card, 'p', 'asa-claim-detail', 'Pickup schedule: ' + claim.pickupSchedule);
         if (claim.adminNote) addText(card, 'p', 'asa-claim-detail', 'Administrator note: ' + claim.adminNote);
         if (claim.claimStatus === 'approved' && !claim.retrievedAt) {
@@ -119,4 +120,4 @@
   root.asaEnsureMyClaimsPage = ensurePage;
   root.asaLoadMyClaimsPage = loadClaims;
   document.addEventListener('DOMContentLoaded', () => { stylePage(); injectNavigation(); });
-})();
+})(window);

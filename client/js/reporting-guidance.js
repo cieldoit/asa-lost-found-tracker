@@ -52,14 +52,13 @@
         <p class="asa-report-guidance-eyebrow">Found money</p>
         <h2 id="asaReportGuidanceTitle">Please hand found cash in directly</h2>
         <p id="asaReportGuidanceDescription">Please do not post found cash in ASA. Surrender it to the nearest administrator or campus office:</p>
-        <ul class="asa-report-guidance-locations">
-          <li>OSWE</li>
-          <li>Campus Security Personnel</li>
-          <li>HERO Learning Commons (Library)</li>
+        <ul class="asa-report-guidance-locations" aria-live="polite">
+          <li>Loading admin locations...</li>
         </ul>
         <div class="asa-report-guidance-actions">
           <button class="asa-report-guidance-primary" type="button" data-guidance-action="close">Understood</button>
         </div>`;
+      loadCashLocations(content.querySelector('.asa-report-guidance-locations'));
       return;
     }
 
@@ -72,6 +71,38 @@
         <button class="asa-report-guidance-primary" type="button" data-guidance-action="chat">Open Chat</button>
         <button class="asa-report-guidance-secondary" type="button" data-guidance-action="close">Close</button>
       </div>`;
+  }
+
+  async function loadCashLocations(list) {
+    const fallback = [
+      "Office of Student Welfare and Engagements (OSWE) - Beside Registrar's Office, Old Admin Building",
+      'Office of Campus Safety and Security Services (OCSSS) - Beside Gymnasium (Left Side when facing the Gym)',
+      'Guard House (Main Gate)',
+      'Guard House (Green Gate)',
+      'Caraga State University Library HERO Learning Commons - Near Harrison Bridge'
+    ];
+    let labels = fallback;
+    try {
+      const apiBase = window.API_BASE || window.ASA_API_BASE || `${window.location.origin}/api`;
+      const response = await fetch(`${apiBase}/pickup-locations`, { cache: 'no-store' });
+      if (!response.ok) throw new Error('Location request failed');
+      const rows = await response.json();
+      if (Array.isArray(rows) && rows.length) {
+        labels = rows.map(row => {
+          const name = String(row.storageName || row.building || '').trim();
+          const direction = String(row.building || '').trim();
+          return name && direction && name !== direction ? `${name} - ${direction}` : name;
+        }).filter(Boolean);
+        if (!labels.length) labels = fallback;
+      }
+    } catch {
+      // Keep the current campus locations available if the request fails.
+    }
+    list.replaceChildren(...labels.map(label => {
+      const item = document.createElement('li');
+      item.textContent = label;
+      return item;
+    }));
   }
 
   function close() {

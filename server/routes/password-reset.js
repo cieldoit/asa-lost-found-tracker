@@ -1,6 +1,7 @@
 const express = require('express');
 const crypto = require('crypto');
 const bcrypt = require('bcrypt');
+const { validPassword, passwordError } = require('../password-policy');
 const GENERIC = 'If an active account matches that email, a reset link will be sent. Check your inbox and spam folder.';
 const digest = value => crypto.createHash('sha256').update(value).digest('hex');
 
@@ -31,8 +32,7 @@ module.exports = function passwordResetRoutes({ db, mailer, configured = () => B
     try {
       const [users] = await db.execute('SELECT email, userStatus FROM USERS WHERE LOWER(email) = LOWER(?) LIMIT 1', [email]);
       accountLookupCompleted = true;
-      if (!users.length) return res.status(404).json({ error: 'No ASA account is registered with that email address.' });
-      if (users[0].userStatus !== 'active') return res.status(403).json({ error: 'This account is registered but is not active. Please contact an ASA administrator.' });
+      if (!users.length || users[0].userStatus !== 'active') return res.status(202).json({ message: GENERIC });
       const token = crypto.randomBytes(32).toString('hex');
       tokenHash = digest(token);
       await db.execute(`INSERT INTO PASSWORD_RESETS (email, token, expiresAt) VALUES (?, ?, DATE_ADD(UTC_TIMESTAMP(), INTERVAL 15 MINUTE))
@@ -56,7 +56,7 @@ module.exports = function passwordResetRoutes({ db, mailer, configured = () => B
     if (limited('reset-ip:' + req.ip, 20)) return res.status(429).json({ error: 'Too many attempts. Try again in 15 minutes.' });
     const { token, password } = req.body;
     if (typeof token !== 'string' || !/^[a-f0-9]{64}$/.test(token)) return res.status(400).json({ error: 'This reset link is invalid or expired. Request a new link.' });
-    if (typeof password !== 'string' || password.length < 8 || Buffer.byteLength(password, 'utf8') > 72) return res.status(400).json({ error: 'Use at least 8 characters and no more than 72 bytes for your password.' });
+    if (!validPassword(password)) return res.status(400).json({ error: passwordError });
     let connection;
     try {
       connection = await db.getConnection();

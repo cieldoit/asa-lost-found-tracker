@@ -10,6 +10,7 @@
   <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@300;400;500;600;700;800&display=swap" rel="stylesheet" />
   <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.5.0/css/all.min.css" />
   <link rel="stylesheet" href="/user/css/admin.css" />
+  <link rel="stylesheet" href="/user/css/admin-location-guide.css" />
   <link rel="stylesheet" href="/user/css/reporting-guidance.css" />
 <script src="/js/report-code.js"></script>  <link rel="stylesheet" href="/user/css/admin-tools.css">
   <link rel="stylesheet" href="/responsive.css">
@@ -71,14 +72,15 @@
     </div>
     <div class="items-grid" id="recentItemsContainer"></div>
 
-    <div class="tip-card">
-      <h3>Admin Tips</h3>
-      <p>You can edit categories and locations directly in the report forms. Building photos for pick-up locations can be managed in Settings.</p>
-      <div class="tip-tags">
-        <div class="tip-tag"><i class="fa-solid fa-pen-to-square" aria-hidden="true"></i> Edit Categories</div>
-        <div class="tip-tag"><i class="fa-solid fa-location-dot" aria-hidden="true"></i> Manage Locations</div>
-        <div class="tip-tag"><i class="fa-solid fa-image" aria-hidden="true"></i> Building Photos</div>
-      </div>
+    <div class="tip-card admin-location-card">
+  <div class="tip-content">
+    <h3>REMEMBER THESE ADMIN LOCATIONS</h3>
+    <p>This is where you can pick up your lost items and turn over found items.</p>
+    <div class="admin-location-list" data-admin-location-list aria-live="polite">
+      <p class="admin-location-loading">Loading admin locations...</p>
+    </div>
+  </div>
+</div>
     </div>
   </div>
 </div>
@@ -463,6 +465,7 @@
       <div class="form-group"><label class="form-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M21 10c0 7-9 13-9 13s-9-6-9-13a9 9 0 0 1 18 0z"/><circle cx="12" cy="10" r="3"/></svg>Pick-Up Location <span style="color:var(--red-text)">*</span></label><div class="form-select-wrap"><select class="form-select" id="foundPickup"><option value="">Select a pick-up location</option></select><div class="select-arrow"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></div></div><span class="field-error" id="foundPickupErr" style="display:none">Please select a pick-up location.</span>
       <div style="margin-top:10px"><p style="font-size:11.5px;font-weight:700;color:var(--text-mid);margin-bottom:6px"><i class="fa-solid fa-pen-to-square" style="color:var(--green)"></i> Edit Pick-Up Locations (Admin)</p><div class="tags-editor" id="pickupLocTagsEditor"></div><p class="tag-hint">Type a pick-up location name and press Enter to add. Click × to remove.</p></div></div>
       <div class="form-group"><label class="form-label"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/><polyline points="14 2 14 8 20 8"/></svg>Detailed Description <span style="color:var(--red-text)">*</span></label><textarea class="form-textarea" id="foundDesc" placeholder="Describe the item without giving away identifying marks..."></textarea><span class="field-error" id="foundDescErr" style="display:none">Please describe the item.</span></div>
+      <div class="form-group"><label class="form-label">Photo (Optional)</label><div id="foundImgArea"><div class="img-upload-area" onclick="document.getElementById('foundImgInput').click()"><p><strong>Drop photos here</strong><br>or click to browse</p><input type="file" id="foundImgInput" accept="image/*" style="display:none" onchange="previewImage(this,'foundImgArea')"></div></div></div>
       <button class="btn-submit" onclick="submitFoundItem()">Post Found Item <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg></button>
     </div>
     <aside class="pickup-preview-card" id="foundPickupPreview">
@@ -579,10 +582,13 @@
 <footer class="bottom-bar"></footer>
 
 <script src="/js/api.js"></script>
+<script src="/js/admin-location-guide.js"></script>
 <script src="/js/responsibility-reminder.js"></script>
 <script src="/js/item-placeholder.js"></script>
 <script src="/js/found-retention.js"></script>
 <script src="/js/reporting-guidance.js"></script>
+<script src="/js/vendor/purify.min.js"></script>
+<script src="/js/safe-html.js"></script>
 <script src="/js/admin.js"></script>
 <script src="/js/chat.js"></script>
 

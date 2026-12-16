@@ -5,6 +5,15 @@
 const API_BASE = window.ASA_API_BASE || `${window.location.origin}/api`;
 const ASA_TIME_ZONE = 'Asia/Manila';
 
+function reloadCurrentPageFromLogo(event) {
+  const logoLink = event.target instanceof Element ? event.target.closest('a.logo-link') : null;
+  if (!logoLink || event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
+  event.preventDefault();
+  window.location.reload();
+}
+
+document.addEventListener('click', reloadCurrentPageFromLogo);
+
 window.asaLocalDateInputValue = (date = new Date()) => {
   const dateParts = new Intl.DateTimeFormat('en-CA', {
     year: 'numeric', month: '2-digit', day: '2-digit', timeZone: ASA_TIME_ZONE
@@ -14,6 +23,41 @@ window.asaLocalDateInputValue = (date = new Date()) => {
   return `${year}-${month}-${day}`;
 };
 
+// Claim pickup appointments use campus local time.
+window.asaPickupScheduleFields = (prefix) => `
+  <label class="form-label" for="${prefix}Date" style="margin-top:12px">Pickup date</label>
+  <input class="form-input" type="date" id="${prefix}Date">
+  <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(125px,1fr));gap:10px">
+    <div><label class="form-label" for="${prefix}Start" style="margin-top:12px">Start time</label>
+      <input class="form-input" type="time" id="${prefix}Start"></div>
+    <div><label class="form-label" for="${prefix}End" style="margin-top:12px">End time (optional)</label>
+      <input class="form-input" type="time" id="${prefix}End"></div>
+  </div>
+  <small style="display:block;margin-top:6px;color:#64748b">Philippine time</small>`;
+
+window.asaResetPickupSchedule = (prefix) => {
+  const date = document.getElementById(prefix + 'Date');
+  date.min = window.asaLocalDateInputValue();
+  date.value = '';
+  document.getElementById(prefix + 'Start').value = '';
+  document.getElementById(prefix + 'End').value = '';
+};
+
+window.asaReadPickupSchedule = (prefix) => {
+  const date = document.getElementById(prefix + 'Date').value;
+  const start = document.getElementById(prefix + 'Start').value;
+  const end = document.getElementById(prefix + 'End').value;
+  if (!date || !start) throw new Error('Choose a pickup date and start time.');
+  if (date < window.asaLocalDateInputValue()) throw new Error('Choose today or a future pickup date.');
+  if (end && end <= start) throw new Error('End time must be after start time.');
+  const dateLabel = new Intl.DateTimeFormat('en-US', { month: 'long', day: 'numeric', year: 'numeric', timeZone: 'Asia/Manila' }).format(new Date(date + 'T00:00:00+08:00'));
+  const formatTime = time => {
+    const [hours, minutes] = time.split(':').map(Number);
+    return `${hours % 12 || 12}:${String(minutes).padStart(2, '0')} ${hours < 12 ? 'AM' : 'PM'}`;
+  };
+  const schedule = `${dateLabel}, ${formatTime(start)}${end ? ' - ' + formatTime(end) : ''} (Philippine time)`;
+  return { pickupSchedule: schedule, pickupDate: date, pickupStartTime: start, pickupEndTime: end || null };
+};
 window.asaFormatDateTime = (value, options = {}) => {
   const date = value instanceof Date ? value : new Date(value);
   if (Number.isNaN(date.getTime())) return '';
@@ -60,6 +104,8 @@ const Auth = {
       showLogoutConfirmation();
       return;
     }
+    const token = this.getToken();
+    if (token) fetch(API_BASE + '/logout', { method: 'POST', headers: { Authorization: 'Bearer ' + token }, keepalive: true }).catch(() => {});
     window.RealtimeAPI?.disconnect?.();
     ['asa_token','asa_role','asa_user','token','role','userName'].forEach(k => localStorage.removeItem(k));
     window.location.href = '/login/login.html';
@@ -298,7 +344,9 @@ async function apiFetch(endpoint, options = {}) {
     if (response.status === 403 || response.status === 401) {
       // Do not instantly logout on public endpoints; throw readable error
     }
-    throw new Error(data.error || data.message || 'Something went wrong.');
+    const error = new Error(data.error || data.message || 'Something went wrong.');
+    error.code = data.code || null;
+    throw error;
   }
   return data;
 }
@@ -327,12 +375,35 @@ const AuthAPI = {
     return apiFetch('/forgot-password', { method: 'POST', body: JSON.stringify({ email }) });
   },
   async resetPassword(token, newPassword) {
-    return apiFetch('/reset-password', { method: 'POST', body: JSON.stringify({ token, newPassword }) });
+    return apiFetch('/reset-password', { method: 'POST', body: JSON.stringify({ token, password: newPassword }) });
   }
 };
 
+const reportRequestsInFlight = new Set();
+
+function createReportRequestKey() {
+  return window.crypto?.randomUUID?.() || 'asa-' + Date.now() + '-' + Math.random().toString(36).slice(2);
+}
+
+function getReportFingerprint(itemData) {
+  return JSON.stringify([
+    itemData.itemType, itemData.title, itemData.description, itemData.dateOccured,
+    itemData.categoryID, itemData.locationID || null, itemData.locationDetail,
+    itemData.finderName || '', itemData.finderContact || ''
+  ]);
+}
+
 const ItemsAPI = {
-  async browse() { return apiFetch('/items/browse'); },
+  async browse() {
+    const all = [];
+    for (let offset = 0; offset < 10000; offset += 200) {
+      const page = await apiFetch('/items/browse?limit=200&offset=' + offset);
+      if (!Array.isArray(page)) throw new Error('Invalid item response.');
+      all.push(...page);
+      if (page.length < 200) break;
+    }
+    return all;
+  },
   async archive() { return apiFetch('/items/archive'); },
   async stats() { return apiFetch('/items/stats'); },
   async getMyPosts() { return apiFetch('/items/my'); },
@@ -344,8 +415,56 @@ const ItemsAPI = {
   },
   async getDetails(itemID) { return apiFetch(`/items/details/${itemID}`); },
   async report(itemData) {
-    return apiFetch('/items/post', { method: 'POST', body: JSON.stringify(itemData) });
-}
+    const storageKey = 'asa-report-request-' + itemData.itemType;
+    const fingerprint = getReportFingerprint(itemData);
+    let savedRequest = null;
+    try { savedRequest = JSON.parse(sessionStorage.getItem(storageKey) || 'null'); } catch (_) {}
+    const requestKey = savedRequest?.fingerprint === fingerprint
+      ? savedRequest.requestKey
+      : createReportRequestKey();
+
+    if (reportRequestsInFlight.has(requestKey)) {
+      const error = new Error('This report is already being submitted. Please wait; it will only be sent once.');
+      error.code = 'REPORT_SUBMISSION_IN_PROGRESS';
+      throw error;
+    }
+
+    try { sessionStorage.setItem(storageKey, JSON.stringify({ fingerprint, requestKey })); } catch (_) {}
+    reportRequestsInFlight.add(requestKey);
+    try {
+      const result = await apiFetch('/items/post', {
+        method: 'POST',
+        body: JSON.stringify({ ...itemData, requestKey })
+      });
+      try { sessionStorage.removeItem(storageKey); } catch (_) {}
+      return result;
+    } finally {
+      reportRequestsInFlight.delete(requestKey);
+    }
+  }
+};
+
+const ReportSubmissionGuard = {
+  begin(submitter, selector) {
+    if (submitter.pending) {
+      showToast('info', 'Already submitting', 'This report is already being submitted. Please wait; it will only be sent once.');
+      return null;
+    }
+    submitter.pending = true;
+    const button = document.querySelector(selector);
+    const originalText = button?.textContent;
+    if (button) {
+      button.setAttribute('aria-busy', 'true');
+      button.textContent = 'Submitting...';
+    }
+    return () => {
+      submitter.pending = false;
+      if (button) {
+        button.removeAttribute('aria-busy');
+        button.textContent = originalText || 'Submit Report';
+      }
+    };
+  }
 };
 
 const ClaimsAPI = {
@@ -587,31 +706,41 @@ const RealtimeAPI = (() => {
     }
   }
 
-  function connect() {
+  async function connect() {
     const token = Auth.getToken();
-    if (!token || !window.EventSource) return;
-    if (source) source.close();
-
-    source = new EventSource(`${API_BASE}/events?token=${encodeURIComponent(token)}`);
-    source.onmessage = event => {
-      try {
-        publish(JSON.parse(event.data));
-      } catch (err) {
-        console.warn('Realtime message ignored:', err.message);
+    if (!token || !window.fetch || !window.AbortController) return;
+    disconnect();
+    const controller = new AbortController();
+    source = controller;
+    try {
+      const response = await fetch(API_BASE + '/events', { headers: { Authorization: 'Bearer ' + token }, signal: controller.signal });
+      if (response.status === 401 || response.status === 403) return;
+      if (!response.ok || !response.body) throw new Error('Stream unavailable');
+      const reader = response.body.getReader(), decoder = new TextDecoder();
+      let buffer = '';
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buffer += decoder.decode(value, { stream: true });
+        buffer = buffer.replaceAll(String.fromCharCode(13), '');
+        const separator = String.fromCharCode(10, 10);
+        let end;
+        while ((end = buffer.indexOf(separator)) >= 0) {
+          const frame = buffer.slice(0, end); buffer = buffer.slice(end + 2);
+          const data = frame.split(String.fromCharCode(10)).filter(line => line.startsWith('data: ')).map(line => line.slice(6)).join(String.fromCharCode(10));
+          if (data) { try { publish(JSON.parse(data)); } catch {} }
+        }
+        if (buffer.length > 1000000) throw new Error('Invalid stream');
       }
-    };
-    source.onerror = () => {
-      source?.close();
-      source = null;
-      clearTimeout(reconnectTimer);
-      reconnectTimer = setTimeout(connect, 5000);
-    };
+    } catch {} finally {
+      if (!controller.signal.aborted && source === controller) {
+        source = null; reconnectTimer = setTimeout(connect, 5000);
+      }
+    }
   }
-
   function disconnect() {
     clearTimeout(reconnectTimer);
-    source?.close();
-    source = null;
+    source?.abort(); source = null;
   }
 
   return { connect, disconnect };

@@ -2,7 +2,7 @@
 // FULL JAVASCRIPT IMPLEMENTATION – photo upload removed from found report
 // ==============================================================
 const DEFAULT_LOCATIONS = ["Guard House","Overpass","CSU Milk Processing Facility","CED Building","CHED Caraga Regional Office","Gasoline Station","Food Tech. Building","Food Innovation Center","Agro-Workshop/ CAA TESDA","Tissue Culture Laboratory","CAA Building","Green House","H.E.R.O Learning Commons","S & T Building","Hostel Building (e.i Clinic Office)","Executive House","Diagnostic Laboratory","Farm Mechanization Center","New Administration Building","Old Administration Building","Oval","ORGMS Office/ Bookstore","Annex 3/ Senior High School","University Gymnasium & Cultural Center","Physical Fitness Office","Old CAS Building","Kinaadman Building","CEIT Annex Building","Hiraya Building","Hinang Building","Chapel","Eco-Lodge","Old Farm Mechanization Center","Old Gents' Dormitory","Pig Pens","Native Chicken House","OATC","Vermi House/ Nursery/ Poultry","Botanical Garden","COFES Annex","Annex 2 Building","DOST Building","COFES Building","COFES Classroom/ Hostel","New Gents' Dormitory","Micoriza Office","Wood Workshop/ Tech Voc Building","Rooting Recovery Facility","New Ladies' Dormitory"];
-const DEFAULT_PICKUP_LOCATIONS = ["Office of Student Welfare and Engagements (OSWE)","Office of Campus Safety and Security Services (OCSSS)","Guard House - Main Gate","Guard House - Green Gate","HERO Learning Commons - Second Floor (Left Wing)","HERO Learning Commons - Ground Floor"];
+const DEFAULT_PICKUP_LOCATIONS = ['Office of Student Welfare and Engagements (OSWE)','Office of Campus Safety and Security Services (OCSSS)','Guard House (Main Gate)','Guard House (Green Gate)','Caraga State University Library HERO Learning Commons'];
 const DEFAULT_CATEGORIES = ["Electronics","Clothing","Accessories","Documents","Books","Keys","Others"];
 const ADMIN_API_BASE = window.API_BASE || window.ASA_API_BASE || `${window.location.origin}/api`;
 const token = window.Auth?.getToken?.() || localStorage.getItem("asa_token") || localStorage.getItem("token");
@@ -22,6 +22,7 @@ let pickupLocations = [...DEFAULT_PICKUP_LOCATIONS];
 let categoryIdByName = Object.fromEntries(DEFAULT_CATEGORIES.map((name, index) => [name, index + 1]));
 let locationIdByName = {};
 let pickupLocationIdByName = {};
+let pickupLocationDirections = {};
 let buildingPhotos = {};
 let pendingDeleteCard = null;
 let currentModalCard  = null;
@@ -36,7 +37,7 @@ function showToast(type, title, message) {
   const container = document.getElementById('toast-container');
   const icons = { success:'<i class="fa-solid fa-circle-check"></i>', error:'<i class="fa-solid fa-circle-xmark"></i>', warning:'<i class="fa-solid fa-triangle-exclamation"></i>', info:'<i class="fa-solid fa-circle-info"></i>' };
   const toast = document.createElement('div'); toast.className = `toast toast-${type}`;
-  toast.innerHTML = `<div class="toast-icon">${icons[type]||icons.info}</div><div class="toast-body"><div class="toast-title">${title}</div><div class="toast-msg">${message}</div></div><button class="toast-close" onclick="dismissToast(this.parentElement)"><i class="fa-solid fa-xmark"></i></button><div class="toast-progress"></div>`;
+  toast.innerHTML = `<div class="toast-icon">${icons[type]||icons.info}</div><div class="toast-body"><div class="toast-title">${ASAHtml.escape(title)}</div><div class="toast-msg">${ASAHtml.escape(message)}</div></div><button class="toast-close" onclick="dismissToast(this.parentElement)"><i class="fa-solid fa-xmark"></i></button><div class="toast-progress"></div>`;
   container.appendChild(toast); setTimeout(() => dismissToast(toast), 4200);
 }
 function dismissToast(toast) { if(toast && toast.parentElement) { toast.style.animation = 'toastOut .3s ease forwards'; setTimeout(() => toast.remove(), 300); } }
@@ -46,7 +47,28 @@ function setFieldError(inputId, errId, msg) { document.getElementById(inputId)?.
 function clearFieldError(inputId, errId) { document.getElementById(inputId)?.classList.remove('error'); clearErr(errId); }
 function escapeAdminHtml(value) { return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch])); }
 function populateSelect(selectId, items) { const sel = document.getElementById(selectId); if(!sel) return; const cur = sel.value; sel.innerHTML = `<option value="">Select…</option>` + items.map(i => `<option value="${escapeAdminHtml(i)}">${escapeAdminHtml(i)}</option>`).join(''); if(cur && items.includes(cur)) sel.value = cur; }
-function populateAllSelects() { ['lostCat','foundCat'].forEach(id => populateSelect(id, categories)); ['lostCatFilter','foundCatFilter'].forEach(id => { const sel = document.getElementById(id); if(sel) sel.innerHTML = '<option value="">All Categories</option>' + categories.map(c => `<option value="${escapeAdminHtml(c)}">${escapeAdminHtml(c)}</option>`).join(''); }); ['lostLoc','foundLoc'].forEach(id => { const sel = document.getElementById(id); if(sel) sel.innerHTML = '<option value="">Select Location</option>' + locations.map(l => `<option value="${escapeAdminHtml(l)}">${escapeAdminHtml(l)}</option>`).join(''); }); const pickup = document.getElementById('foundPickup'); if (pickup) { const cur = pickup.value; pickup.innerHTML = '<option value="">Where is the item kept now<i class="fa-solid fa-check" aria-hidden="true"></i></option>' + pickupLocations.map(l => `<option value="${escapeAdminHtml(l)}">${escapeAdminHtml(l)}</option>`).join(''); if (cur && pickupLocations.includes(cur)) pickup.value = cur; } updateFoundPickupPreview(); }
+function formatPickupLocation(name) {
+  const directions = pickupLocationDirections[name];
+  return directions && directions !== name ? name + ' - ' + directions : name;
+}
+function populateAllSelects() {
+  ['lostCat','foundCat'].forEach(id => populateSelect(id, categories));
+  ['lostCatFilter','foundCatFilter'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (sel) sel.innerHTML = '<option value="">All Categories</option>' + categories.map(c => `<option value="${escapeAdminHtml(c)}">${escapeAdminHtml(c)}</option>`).join('');
+  });
+  ['lostLoc','foundLoc'].forEach(id => {
+    const sel = document.getElementById(id);
+    if (sel) sel.innerHTML = '<option value="">Select Location</option>' + locations.map(l => `<option value="${escapeAdminHtml(l)}">${escapeAdminHtml(l)}</option>`).join('');
+  });
+  const pickup = document.getElementById('foundPickup');
+  if (pickup) {
+    const cur = pickup.value;
+    pickup.innerHTML = '<option value="">Where is the item kept now</option>' + pickupLocations.map(name => `<option value="${escapeAdminHtml(name)}">${escapeAdminHtml(formatPickupLocation(name))}</option>`).join('');
+    if (cur && pickupLocations.includes(cur)) pickup.value = cur;
+  }
+  updateFoundPickupPreview();
+}
 async function loadAdminMeta() {
   try {
     const [dbCategories, dbLocations, dbPickupLocations] = await Promise.all([MetaAPI.getCategories(), MetaAPI.getLocations(), MetaAPI.getPickupLocations()]);
@@ -61,6 +83,7 @@ async function loadAdminMeta() {
     if (Array.isArray(dbPickupLocations)) {
       pickupLocations = dbPickupLocations.map(l => l.storageName || l.building).filter(Boolean);
       pickupLocationIdByName = Object.fromEntries(dbPickupLocations.map(l => [l.storageName || l.building, l.locationID]).filter(([name]) => !!name));
+      pickupLocationDirections = Object.fromEntries(dbPickupLocations.map(location => [location.storageName || location.building, location.building]).filter(([name, directions]) => !!name && !!directions));
       buildingPhotos = Object.fromEntries(dbPickupLocations.map(l => [l.storageName || l.building, l.photoData]).filter(([name, photo]) => !!name && !!photo));
     }
     populateAllSelects();
@@ -234,6 +257,8 @@ async function getLostItemPhotoData() {
 }
 function syncPreviewTitle() { const val = document.getElementById('lostTitle')?.value.trim(); const prev = document.getElementById('lostPreviewTitle'); if(prev) prev.textContent = val || 'Item Title'; }
 async function submitLostItem() {
+  const finishSubmission = ReportSubmissionGuard.begin(submitLostItem, '#page-report-lost .btn-submit, #page-report-lost button[onclick*="submitLostItem"]');
+  if (!finishSubmission) return;
   const title = document.getElementById('lostTitle').value.trim();
   const description = document.getElementById('lostDesc').value.trim();
   const categoryID = categoryIdByName[document.getElementById('lostCat').value];
@@ -241,62 +266,39 @@ async function submitLostItem() {
 
   if (!title || !description || !categoryID || !locationDetail) {
     showToast('error', 'Incomplete', 'Fill all required fields');
+    finishSubmission();
     return;
   }
 
-  const submitBtn = document.querySelector('#page-report-lost .btn-submit, #page-report-lost button[onclick*="submitLostItem"]');
-  const originalSubmitText = submitBtn?.textContent;
-  if (submitBtn) {
-    submitBtn.disabled = true;
-    submitBtn.textContent = 'Submitting...';
-  }
-
   try {
-    const res = await fetch(`${ADMIN_API_BASE}/items/post`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        title,
-        description,
-        dateOccured: window.asaLocalDateInputValue(),
-        itemType: "lost",
-        categoryID,
-        locationID: null,
-        locationDetail,
-        itemPhotoData: await getLostItemPhotoData()
-      })
+    const data = await ItemsAPI.report({
+      title, description,
+      dateOccured: window.asaLocalDateInputValue(),
+      itemType: 'lost', categoryID, locationID: null, locationDetail,
+      itemPhotoData: await getLostItemPhotoData()
     });
-
-    const data = await res.json();
-
-    if (!res.ok) throw new Error(data.error || "Failed to post lost item");
     document.getElementById('lostTitle').value = '';
     document.getElementById('lostDesc').value = '';
     document.getElementById('lostCat').value = '';
     document.getElementById('lostLoc').value = '';
     document.getElementById('lostReporterName').value = '';
     document.getElementById('lostReporterRole').value = '';
-    showReportSuccess('lost', title, data.reportCode);
-
+    if (data.alreadySubmitted) showToast('info', 'Already submitted', 'This report was already submitted once. Report ID: ' + data.reportCode + '.');
+    else showReportSuccess('lost', title, data.reportCode);
     await Promise.allSettled([loadAdminStats(), loadAdminItems(), loadAdminNotifications()]);
-
   } catch (err) {
-    console.error("POST LOST ERROR:", err);
-    showToast("error", "Post Failed", err.message);
+    console.error('POST LOST ERROR:', err);
+    if (err.code === 'REPORT_SUBMISSION_IN_PROGRESS') showToast('info', 'Submission in progress', err.message);
+    else showToast('error', 'Post Failed', err.message);
   } finally {
-    if (submitBtn) {
-      submitBtn.disabled = false;
-      submitBtn.textContent = originalSubmitText || 'Submit Report';
-    }
+    finishSubmission();
   }
 }
 async function submitFoundItem() {
-  if(submitFoundItem.pending)return;
-  const finderName=document.getElementById("foundFinderName").value.trim();
-  const finderContact=document.getElementById("foundFinderContact").value.trim();
+  const finishSubmission = ReportSubmissionGuard.begin(submitFoundItem, '#page-report-found .btn-submit, #page-report-found button[onclick*="submitFoundItem"]');
+  if (!finishSubmission) return;
+  const finderName = document.getElementById('foundFinderName').value.trim();
+  const finderContact = document.getElementById('foundFinderContact').value.trim();
   const title = document.getElementById('foundTitle').value.trim();
   const description = document.getElementById('foundDesc').value.trim();
   const categoryID = categoryIdByName[document.getElementById('foundCat').value];
@@ -306,49 +308,37 @@ async function submitFoundItem() {
 
   if (!title || !description || !categoryID || !foundLocation || !pickupLocation || !finderName || !finderContact) {
     showToast('error', 'Incomplete', 'Fill all required fields');
+    finishSubmission();
     return;
   }
 
-  submitFoundItem.pending=true;
   try {
-    const res = await fetch(`${ADMIN_API_BASE}/items/post`, {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        Authorization: `Bearer ${token}`
-      },
-      body: JSON.stringify({
-        title,
-        description,
-        dateOccured: window.asaLocalDateInputValue(),
-        itemType: "found",
-        finderName, finderContact,
-        categoryID,
-        locationID,
-        locationDetail: foundLocation
-      })
+    const data = await ItemsAPI.report({
+      title, description,
+      dateOccured: window.asaLocalDateInputValue(),
+      itemType: 'found', finderName, finderContact, categoryID, locationID,
+      locationDetail: foundLocation,
+      itemPhotoData: await readImageInputData('foundImgInput') || getPreviewImageData('foundImgArea')
     });
-
-    const data = await res.json();
-
-    if (!res.ok) throw new Error(data.error || "Failed to post found item");
-
-    document.getElementById("foundFinderName").value="";
-    document.getElementById("foundFinderContact").value="";
+    document.getElementById('foundFinderName').value = '';
+    document.getElementById('foundFinderContact').value = '';
     document.getElementById('foundTitle').value = '';
     document.getElementById('foundDesc').value = '';
     document.getElementById('foundCat').value = '';
     document.getElementById('foundLoc').value = '';
     document.getElementById('foundPickup').value = '';
+    if (document.querySelector('#foundImgArea .img-preview-wrap')) removePreview('foundImgArea','foundImgInput');
     updateFoundPickupPreview();
-    showReportSuccess('found', title, data.reportCode);
-
+    if (data.alreadySubmitted) showToast('info', 'Already submitted', 'This report was already submitted once. Report ID: ' + data.reportCode + '.');
+    else showReportSuccess('found', title, data.reportCode);
     await Promise.allSettled([loadAdminStats(), loadAdminItems(), loadAdminNotifications()]);
-
   } catch (err) {
-    console.error("POST FOUND ERROR:", err);
-    showToast("error", "Post Failed", err.message);
-  } finally { submitFoundItem.pending=false; }
+    console.error('POST FOUND ERROR:', err);
+    if (err.code === 'REPORT_SUBMISSION_IN_PROGRESS') showToast('info', 'Submission in progress', err.message);
+    else showToast('error', 'Post Failed', err.message);
+  } finally {
+    finishSubmission();
+  }
 }
 async function resolveItem(btn) {
   const card = btn.closest('.item-card');
@@ -379,30 +369,6 @@ async function resolveItem(btn) {
   } catch (err) {
     showToast('error', 'Error', 'Could not resolve item.'); btn.disabled = false; btn.textContent = 'Resolve';
     return false;
-  }
-}
-
-async function setAdminItemStatus(btn, action) {
-  const card = btn.closest('.item-card');
-  if (!card) return;
-  const itemID = card.dataset.itemId;
-  const title = card.dataset.title || 'Item';
-  btn.disabled = true;
-  btn.textContent = action === 'approve' ? 'Approving...' : 'Rejecting...';
-  try {
-    const res = await fetch(`${ADMIN_API_BASE}/admin/items/${itemID}/${action}`, {
-      method: 'PUT',
-      headers: { Authorization: `Bearer ${token}` }
-    });
-    if (!res.ok) throw new Error('Server error');
-    showToast(action === 'approve' ? 'success' : 'info', action === 'approve' ? 'Approved' : 'Rejected', `"${title}" has been ${action === 'approve' ? 'approved' : 'rejected'}.`);
-    await loadAdminStats();
-    await loadAdminItems();
-    await loadAdminNotifications();
-  } catch (err) {
-    showToast('error', 'Action Failed', `Could not ${action} item.`);
-    btn.disabled = false;
-    btn.textContent = action === 'approve' ? 'Approve' : 'Reject';
   }
 }
 
@@ -681,11 +647,11 @@ function openItemModal(card) {
   document.getElementById('modalTypeBadge').textContent = type.toUpperCase();
   document.getElementById('modalTypeBadge').className = `badge badge-${type}`;
   const status = card.dataset.itemStatus || card.dataset.status || 'pending';
-  document.getElementById('modalStatusBadge').textContent = String(status).toUpperCase();
+  document.getElementById('modalStatusBadge').textContent = (status === 'pending' || status === 'approved' ? 'ACTIVE' : String(status).toUpperCase());
   document.getElementById('modalStatusBadge').className = `badge badge-${status === 'claimed' || status === 'resolved' ? 'claimed' : status}`;
   showReportHeader(card.dataset);
   document.getElementById('modalTitle').textContent = title;
-  document.getElementById('modalCat').innerHTML = `<span class="category-tag">${cat}</span>`;
+  document.getElementById('modalCat').innerHTML = `<span class="category-tag">${ASAHtml.escape(cat)}</span>`;
   document.getElementById('modalLoc').textContent = `Location: ${loc}`;
   document.getElementById('modalDate').textContent = `Date: ${date}`;
   document.getElementById('modalDesc').textContent = desc;
@@ -736,13 +702,20 @@ function showAdminFeedbackQr(item) {
   image.className = 'admin-feedback-qr-image';
   image.alt = code ? `Jotform feedback QR code for Report ID ${code}` : 'Jotform feedback QR code';
   image.loading = 'eager';
-  image.onerror = () => {
+  let qrTimeout;
+  const showQrFallback = () => {
+    clearTimeout(qrTimeout);
+    image.onerror = null;
+    image.onload = null;
     image.hidden = true;
+    if (!body.isConnected || !body.contains(image)) return;
     const fallback = document.createElement('p');
     fallback.className = 'admin-feedback-qr-fallback';
     fallback.textContent = 'The QR image could not load. Use the feedback form link instead.';
     body.insertBefore(fallback, link);
   };
+  image.onerror = showQrFallback;
+  image.onload = () => clearTimeout(qrTimeout);
   const link = document.createElement('a');
   link.href = formUrl;
   link.target = '_blank';
@@ -750,6 +723,7 @@ function showAdminFeedbackQr(item) {
   link.className = 'admin-feedback-qr-link';
   link.textContent = 'Open feedback form';
   body.append(heading, instruction, report, image, link);
+  qrTimeout = setTimeout(showQrFallback, 12000);
   image.src = 'https://api.qrserver.com/v1/create-qr-code/?size=260x260&data=' + encodeURIComponent(formUrl);
 
   modal.hidden = false;
@@ -876,11 +850,11 @@ function updateFoundPickupPreview() {
   }
 
   if (buildingPhotos[loc]) {
-    photoBox.innerHTML = `<img src="${buildingPhotos[loc]}" alt="${loc}">`;
-    noteEl.textContent = 'Use this office photo as the visual guide claimants will see for item pick-up.';
+    photoBox.innerHTML = `<img src="${buildingPhotos[loc]}" alt="${ASAHtml.escape(loc)}">`;
+    noteEl.textContent = (pickupLocationDirections[loc] && pickupLocationDirections[loc] !== loc ? 'Location: ' + pickupLocationDirections[loc] + '. ' : '') + 'Use this office photo as the visual guide claimants will see for item pick-up.';
   } else {
     photoBox.innerHTML = '<i class="fa-solid fa-building"></i>';
-    noteEl.textContent = 'No photo is saved yet. Add one in Settings > Building Photos so claimants can find the office faster.';
+    noteEl.textContent = (pickupLocationDirections[loc] && pickupLocationDirections[loc] !== loc ? 'Location: ' + pickupLocationDirections[loc] + '. ' : '') + 'No photo is saved yet. Add one in Settings > Building Photos so claimants can find the office faster.';
   }
 }
 function buildBuildingGrid() {
@@ -897,6 +871,7 @@ function buildBuildingGrid() {
         </button>
         <div class="building-card-info">
           <p>${safeLoc}</p>
+          ${pickupLocationDirections[loc] && pickupLocationDirections[loc] !== loc ? `<small style="display:block;color:var(--text-muted);line-height:1.45;margin:4px 0 8px">${escapeHtml(pickupLocationDirections[loc])}</small>` : ''}
           ${savedPhoto ? '<span style="color:green">Photo saved to database</span>' : '<span>No photo</span>'}
         </div>
       </div>
@@ -989,7 +964,7 @@ function hydrateAdminStatsFromCache() {
 function showReportSuccess(itemType, title, reportCode) {
   const itemLabel = itemType === 'lost' ? 'Lost Item' : 'Found Item';
   document.getElementById('successTitle').textContent = `${itemLabel} Submitted!`;
-  document.getElementById('successMsg').textContent = `"${title}" was submitted successfully. Report ID: ${reportCode}. It is pending admin review.`;
+  document.getElementById('successMsg').textContent = `"${title}" was submitted successfully. Report ID: ${reportCode}.`;
   document.getElementById('successPopup').classList.add('active');
 }
 function closeSuccessPopup() { document.getElementById('successPopup').classList.remove('active'); showPage('dashboard'); }
@@ -1106,7 +1081,7 @@ function defaultProfileAvatar() {
   return '<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg>';
 }
 function renderAdminProfilePhoto(photoData) {
-  const content = photoData ? `<img src="${photoData}" alt="Profile photo">` : defaultProfileAvatar();
+  const content = photoData ? `<img src="${ASAHtml.image(photoData)}" alt="Profile photo">` : defaultProfileAvatar();
   document.querySelectorAll('.profile-avatar, .main-avatar').forEach(el => {
     el.innerHTML = content;
   });
@@ -1180,7 +1155,7 @@ async function ensureAdminSession() {
 class AdminHeader extends HTMLElement {
   connectedCallback() { this.render(); this.initListeners(); }
   render() {
-    this.innerHTML = `<div><header class="home-header"><a class="logo-link" href="/" aria-label="ASA home"><img src="/ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo"></a><nav class="main-nav"><button class="nav-item active" id="anav-dashboard" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><button class="nav-item" id="anav-lost" onclick="showPage('lost')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="nav-item" id="anav-found" onclick="showPage('found')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button></nav><div class="header-right"><div class="notif-container"><button class="notif-btn" id="headerNotifBtn" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><div class="notif-badge-dot hidden" id="headerNotifDot">1</div></button><div class="notif-dropdown" id="headerNotifDropdown"><div class="notif-panel-header"><h3>Notifications</h3><span class="mark-read" id="headerMarkRead">Mark all as read</span></div><div class="notif-list" id="headerNotifList"><div class="notif-item unread"><div class="notif-icon-box admin-bg"><i class="fa-solid fa-shield-halved"></i></div><div class="notif-text"><p><strong>Admin!</strong> Full control over listings.</p><span class="notif-time">Just now</span></div><div class="status-dot"></div></div></div><div class="notif-panel-footer"><button type="button" id="headerSeeAllNotif">See all notifications</button></div></div></div><div class="profile-wrap"><button class="profile-btn" id="headerProfileBtn"><div class="profile-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><span class="profile-name" id="headerProfileName">CCIS Admin</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></button><div class="dropdown-content" id="headerProfileDropdown"><div class="user-info"><div class="pd-name" id="headerDropName">CCIS Admin</div><div class="pd-role">Administrator</div></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><a href="/dashboard" class="dropdown-item" onclick="closeAllDropdowns();"><i class="fa-solid fa-chart-line" style="width:16px;color:var(--text-muted)"></i> Dashboard</a><button class="dropdown-item" onclick="showPage('settings');closeAllDropdowns();"><i class="fa-solid fa-gear" style="width:16px;color:var(--text-muted)"></i> Settings</button><a href="/login/login.html" class="dropdown-item logout-item" onclick="window.Auth?.logout?.(); return false;"><i class="fa-solid fa-right-from-bracket" style="width:16px"></i> Log Out</a></div></div><button class="mobile-nav-toggle" onclick="toggleMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button></div></header><div class="mobile-nav" id="mobileNav"><button class="mnav-item active" id="amnav-dashboard" onclick="showPage('dashboard');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><a class="mnav-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><button class="mnav-item" id="amnav-lost" onclick="showPage('lost');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="mnav-item" id="amnav-found" onclick="showPage('found');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button><button class="mnav-item" onclick="showPage('settings');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/></svg>Settings</button></div></div>`;
+    this.innerHTML = `<div><header class="home-header"><a class="logo-link" href="${window.location.pathname}${window.location.search}${window.location.hash}" aria-label="Refresh current page"><img src="/ASA_logo/Final logo.png" alt="ASA Logo" class="main-logo"></a><nav class="main-nav"><button class="nav-item active" id="anav-dashboard" onclick="showPage('dashboard')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><button class="nav-item" id="anav-lost" onclick="showPage('lost')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="nav-item" id="anav-found" onclick="showPage('found')"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button></nav><div class="header-right"><div class="notif-container"><button class="notif-btn" id="headerNotifBtn" title="Notifications"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><path d="M18 8A6 6 0 0 0 6 8c0 7-3 9-3 9h18s-3-2-3-9"/><path d="M13.73 21a2 2 0 0 1-3.46 0"/></svg><div class="notif-badge-dot hidden" id="headerNotifDot">1</div></button><div class="notif-dropdown" id="headerNotifDropdown"><div class="notif-panel-header"><h3>Notifications</h3><span class="mark-read" id="headerMarkRead">Mark all as read</span></div><div class="notif-list" id="headerNotifList"><div class="notif-item unread"><div class="notif-icon-box admin-bg"><i class="fa-solid fa-shield-halved"></i></div><div class="notif-text"><p><strong>Admin!</strong> Full control over listings.</p><span class="notif-time">Just now</span></div><div class="status-dot"></div></div></div><div class="notif-panel-footer"><button type="button" id="headerSeeAllNotif">See all notifications</button></div></div></div><div class="profile-wrap"><button class="profile-btn" id="headerProfileBtn"><div class="profile-avatar"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M20 21v-2a4 4 0 0 0-4-4H8a4 4 0 0 0-4 4v2"/><circle cx="12" cy="7" r="4"/></svg></div><span class="profile-name" id="headerProfileName">CCIS Admin</span><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="14" height="14"><polyline points="6 9 12 15 18 9"/></svg></button><div class="dropdown-content" id="headerProfileDropdown"><div class="user-info"><div class="pd-name" id="headerDropName">CCIS Admin</div><div class="pd-role">Administrator</div></div><div class="dropdown-divider"></div><a class="dropdown-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><a href="/dashboard" class="dropdown-item" onclick="closeAllDropdowns();"><i class="fa-solid fa-chart-line" style="width:16px;color:var(--text-muted)"></i> Dashboard</a><button class="dropdown-item" onclick="showPage('settings');closeAllDropdowns();"><i class="fa-solid fa-gear" style="width:16px;color:var(--text-muted)"></i> Settings</button><a href="/login/login.html" class="dropdown-item logout-item" onclick="window.Auth?.logout?.(); return false;"><i class="fa-solid fa-right-from-bracket" style="width:16px"></i> Log Out</a></div></div><button class="mobile-nav-toggle" onclick="toggleMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="20" height="20"><line x1="3" y1="6" x2="21" y2="6"/><line x1="3" y1="12" x2="21" y2="12"/><line x1="3" y1="18" x2="21" y2="18"/></svg></button></div></header><div class="mobile-nav" id="mobileNav"><button class="mnav-item active" id="amnav-dashboard" onclick="showPage('dashboard');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><rect x="3" y="3" width="7" height="7" rx="1"/><rect x="14" y="3" width="7" height="7" rx="1"/><rect x="3" y="14" width="7" height="7" rx="1"/><rect x="14" y="14" width="7" height="7" rx="1"/></svg>Home</button><a class="mnav-item" href="/user/profile.html"><svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><circle cx="12" cy="8" r="4"/><path d="M4 21v-2a8 8 0 0 1 16 0v2"/></svg> My Profile</a><button class="mnav-item" id="amnav-lost" onclick="showPage('lost');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><path d="M10.29 3.86 1.82 18a2 2 0 0 0 1.71 3h16.94a2 2 0 0 0 1.71-3L13.71 3.86a2 2 0 0 0-3.42 0z"/></svg>Lost Items</button><button class="mnav-item" id="amnav-found" onclick="showPage('found');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.35-4.35"/></svg>Found Items</button><button class="mnav-item" onclick="showPage('settings');closeMobileNav()"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><circle cx="12" cy="12" r="3"/><path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z"/></svg>Settings</button></div></div>`;
   }
 
 initListeners() {
@@ -1282,7 +1257,7 @@ initListeners() {
 
     <div 
       class="notif-item ${n.isRead ? 'read' : 'unread'}"
-      onclick="openAdminNotification(${n.notifID}, ${n.itemID || 'null'})"
+      onclick="openAdminNotification(${ASAHtml.escape(n.notifID)}, ${ASAHtml.escape(n.itemID || 'null')})"
     >
 
       <div class="notif-icon-box admin-bg">
@@ -1314,7 +1289,7 @@ initListeners() {
   `).join('');
 }
 
-  addNotification(icon, iconClass, title, message) { const list=this.querySelector('#headerNotifList'), dot=this.querySelector('#headerNotifDot'); if(!list) return; const item=document.createElement('div'); item.className='notif-item unread'; item.innerHTML=`<div class="notif-icon-box ${iconClass}">${icon}</div><div class="notif-text"><p><strong>${title}</strong> ${message}</p><span class="notif-time">Just now</span></div><div class="status-dot"></div>`; list.prepend(item); if(dot) { dot.classList.remove('hidden'); dot.textContent=list.querySelectorAll('.unread').length; } }
+  addNotification(icon, iconClass, title, message) { const list=this.querySelector('#headerNotifList'), dot=this.querySelector('#headerNotifDot'); if(!list) return; const item=document.createElement('div'); item.className='notif-item unread'; item.innerHTML=`<div class="notif-icon-box ${iconClass}">${icon}</div><div class="notif-text"><p><strong>${ASAHtml.escape(title)}</strong> ${ASAHtml.escape(message)}</p><span class="notif-time">Just now</span></div><div class="status-dot"></div>`; list.prepend(item); if(dot) { dot.classList.remove('hidden'); dot.textContent=list.querySelectorAll('.unread').length; } }
 }
 customElements.define('admin-header', AdminHeader);
 
@@ -1359,7 +1334,7 @@ function renderAdminNotificationsModal(notifs) {
   }
 
   list.innerHTML = notifs.map(n => `
-    <button type="button" class="admin-notif-row ${n.isRead ? 'read' : 'unread'}" onclick="openAdminNotification(${n.notifID}, ${n.itemID || 'null'})">
+    <button type="button" class="admin-notif-row ${n.isRead ? 'read' : 'unread'}" onclick="openAdminNotification(${ASAHtml.escape(n.notifID)}, ${ASAHtml.escape(n.itemID || 'null')})">
       <span class="notif-icon-box admin-bg"><i class="fa-solid fa-bell"></i></span>
       <span class="admin-notif-row-text">
         <strong>${escapeHtml(n.message)}</strong>
@@ -1603,8 +1578,7 @@ function ensureClaimDecisionModal() {
         <select class="form-input" id="claimPickupLocation">
           <option value="">Select a pick-up location</option>
         </select>
-        <label class="form-label" style="margin-top:12px">Available Schedule</label>
-        <input class="form-input" id="claimPickupSchedule" placeholder="Example: May 18, 2026, 9:00 AM - 4:00 PM">
+        ${window.asaPickupScheduleFields('claimPickupSchedule')}
       </div>
       <label class="form-label" style="margin-top:12px">Message / Note</label>
       <textarea class="form-textarea" id="claimAdminNote" placeholder="Optional note for the claimant"></textarea>
@@ -1632,10 +1606,10 @@ function openClaimDecisionModal(claimID, action, itemTitle = 'this item', pickup
   document.getElementById('claimApproveFields').style.display = action === 'approve' ? 'block' : 'none';
   const locationSelect = document.getElementById('claimPickupLocation');
   locationSelect.innerHTML = '<option value="">Select a pick-up location</option>' + pickupLocations.map(name =>
-    `<option value="${escapeAdminHtml(name)}">${escapeAdminHtml(name)}</option>`
+    `<option value="${escapeAdminHtml(name)}">${escapeAdminHtml(formatPickupLocation(name))}</option>`
   ).join('');
   locationSelect.value = pickupLocations.includes(pickupLocation) ? pickupLocation : (pickupLocations[0] || '');
-  document.getElementById('claimPickupSchedule').value = '';
+  window.asaResetPickupSchedule('claimPickupSchedule');
   document.getElementById('claimAdminNote').value = '';
   modal.classList.add('active');
 }
@@ -1647,9 +1621,14 @@ function closeClaimDecisionModal() {
 async function submitClaimDecision() {
   const claimID = document.getElementById('claimDecisionID').value;
   const action = document.getElementById('claimDecisionAction').value;
+  let schedule = {};
+  if (action === 'approve') {
+    try { schedule = window.asaReadPickupSchedule('claimPickupSchedule'); }
+    catch (error) { showToast('error', 'Missing Details', error.message); return; }
+  }
   const payload = {
     pickupLocation: document.getElementById('claimPickupLocation').value,
-    pickupSchedule: document.getElementById('claimPickupSchedule').value.trim(),
+    ...schedule,
     adminNote: document.getElementById('claimAdminNote').value.trim()
   };
 
@@ -1702,6 +1681,22 @@ function renderAdminModalActions(item) {
     actionBox.appendChild(reject);
   }
 
+  if (item.itemType === 'found' && !item.resolvedAt && !item.foundTurnedOverAt) {
+    const turnover = document.createElement('button');
+    turnover.className = 'btn-modal-resolve'; turnover.textContent = 'Record Turnover';
+    turnover.onclick = async () => {
+      if (!confirm('Confirm this found item was physically handed to an administrator?')) return;
+      turnover.disabled = true;
+      try {
+        const response = await fetch('/api/admin/items/' + encodeURIComponent(item.itemID) + '/turnover', {method:'PUT', headers:{Authorization:'Bearer ' + Auth.getToken()}});
+        const data = await response.json().catch(() => ({}));
+        if (!response.ok) throw new Error(data.error || 'Could not record turnover.');
+        showToast('success','Turnover recorded','Physical receipt has been recorded.'); closeItemModal(); await loadAdminItems();
+      } catch (error) { showToast('error','Turnover failed',error.message); turnover.disabled = false; }
+    }; actionBox.appendChild(turnover);
+  } else if (item.foundTurnedOverAt) {
+    const note = document.createElement('p'); note.textContent = 'Turnover recorded: ' + window.asaFormatDateTime(item.foundTurnedOverAt); actionBox.appendChild(note);
+  }
   if (item.resolvedAt || String(item.itemStatus || '').toLowerCase() === 'resolved') {
     const feedback = document.createElement('button');
     feedback.className = 'btn-modal-resolve';
@@ -1750,23 +1745,23 @@ function buildAdminItemCard(item) {
   card.dataset.reporterRole = item.reporterRole || 'Student';
   card.innerHTML = `
     <div class="card-img-wrap">
-      ${isLost && itemPhoto
-        ? `<img src="${itemPhoto}" alt="${item.title} photo">`
+      ${itemPhoto
+        ? `<img src="${ASAHtml.image(itemPhoto)}" alt="${ASAHtml.escape(item.title)} photo">`
         : !isLost && pickupPhoto
-          ? `<img src="${pickupPhoto}" alt="${pickupName} building photo">`
+          ? `<img src="${ASAHtml.image(pickupPhoto)}" alt="${ASAHtml.escape(pickupName)} building photo">`
           : fallbackImage}
       ${window.FoundRetention?.badgeMarkup(item) || ''}
     </div>
     <div class="card-info">
-      <h3>${item.title}</h3>
-      <span class="category-tag">${categoryName}</span>
-      <div class="reporter-info"><i class="fa-solid fa-user"></i> <span class="reporter-name">${item.reporterName || "Unknown"}</span> <span>(${item.reporterRole || "Student"})</span></div>
-      <p class="card-desc">${(item.description || "No description").substring(0, 80)}</p>
+      <h3>${ASAHtml.escape(item.title)}</h3>
+      <span class="category-tag">${ASAHtml.escape(categoryName)}</span>
+      <div class="reporter-info"><i class="fa-solid fa-user"></i> <span class="reporter-name">${ASAHtml.escape(item.reporterName || "Unknown")}</span> <span>(${ASAHtml.escape(item.reporterRole || "Student")})</span></div>
+      <p class="card-desc">${ASAHtml.escape((item.description || "No description").substring(0, 80))}</p>
       ${editedDate ? `<div class="post-edited-stamp"><i class="fa-regular fa-clock"></i> Edited ${editedDate}</div>` : ""}
-      <div class="card-footer-row"><span>${!isLost ? `<img class="building-thumb" src="${pickupPhoto || "data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='1.5' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 21h18M3 7v1a4 4 0 004 4h10a4 4 0 004-4V7M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16'/%3E%3C/svg%3E"}" alt="${pickupName} building photo">` : '\u{1F4CD}'} ${pickupName}</span><button class="view-btn">View Details</button></div>
+      <div class="card-footer-row"><span>${!isLost ? `<img class="building-thumb" src="${ASAHtml.image(pickupPhoto || "data:image/svg+xml,%3Csvg viewBox='0 0 24 24' fill='none' stroke='%236b7280' stroke-width='1.5' xmlns='http://www.w3.org/2000/svg'%3E%3Cpath d='M3 21h18M3 7v1a4 4 0 004 4h10a4 4 0 004-4V7M5 21V5a2 2 0 012-2h10a2 2 0 012 2v16'/%3E%3C/svg%3E")}" alt="${ASAHtml.escape(pickupName)} building photo">` : '\u{1F4CD}'} ${ASAHtml.escape(pickupName)}</span><button class="view-btn">View Details</button></div>
     </div>
     <div class="card-admin-actions">
-      <button class="btn-card-action btn-card-resolve">\u2713 Resolve</button>
+      <button class="btn-card-action btn-card-resolve">✓ Resolve</button>
       <button class="btn-card-action btn-card-delete">\u{1F5D1} Delete</button>
     </div>
   `;
@@ -1783,10 +1778,10 @@ function openAdminItemModal(item) {
   document.getElementById("modalTypeBadge").textContent = item.itemType.toUpperCase();
   document.getElementById("modalTypeBadge").className = `badge badge-${item.itemType}`;
 
-  document.getElementById("modalStatusBadge").textContent = item.itemStatus.toUpperCase();
+  document.getElementById("modalStatusBadge").textContent = (item.itemStatus === 'pending' || item.itemStatus === 'approved' ? 'ACTIVE' : String(item.itemStatus || 'active').toUpperCase());
 
   document.getElementById("modalTitle").textContent = item.title;
-  document.getElementById("modalCat").innerHTML = `<span class="category-tag">${item.category || "General"}</span>`;
+  document.getElementById("modalCat").innerHTML = `<span class="category-tag">${ASAHtml.escape(item.category || "General")}</span>`;
   document.getElementById("modalLoc").textContent = `Location: ${item.locationDetail || item.location || "Campus"}`;
   document.getElementById("modalDate").textContent = `Date: ${formatNotifDate(item.createdAt)}`;
   showReportHeader({...item,reportCode:reportCode(item)});
@@ -1812,7 +1807,7 @@ function openAdminItemModal(item) {
   const itemPhoto = item.itemPhotoData || "";
   document.getElementById('modalImgSec').closest('.modal-content-layout')?.classList.toggle('found-details', !isLost);
   document.getElementById("modalImgSec").innerHTML = itemPhoto
-    ? `<img src="${itemPhoto}" alt="${item.title} photo" style="width:100%;height:300px;object-fit:cover;border-radius:12px">`
+    ? `<img src="${ASAHtml.image(itemPhoto)}" alt="${ASAHtml.escape(item.title)} photo" style="width:100%;height:300px;object-fit:cover;border-radius:12px">`
     : window.ASAItemPlaceholder?.markup(item.title, item.category || item.categoryName, item.itemType, { minHeight: 300, fontSize: 80 })
       || `<div style="height:300px;border-radius:12px;background:${isLost ? 'linear-gradient(135deg,#dbeafe,#bfdbfe)' : 'linear-gradient(135deg,#dcfce7,#bbf7d0)'};display:flex;align-items:center;justify-content:center;font-size:80px;"><i class="fa-solid fa-box" aria-hidden="true"></i></div>`;
 
@@ -1841,6 +1836,7 @@ const refreshAdminRealtime = (window.asaRealtimeDebounce || ((fn) => fn))(async 
   if (currentPage === 'my-posts' && ['items-changed', 'claims-changed', 'admin-data-changed'].includes(type)) tasks.push(loadAdminMyPosts());
   if (type === 'admin-data-changed' && typeof loadAdminUsers === 'function') tasks.push(loadAdminUsers());
   if (type === 'admin-data-changed' && typeof loadAdminAppeals === 'function') tasks.push(loadAdminAppeals());
+  if (type === 'admin-data-changed' && currentPage === 'issue-reports') window.ASAIssueReports?.loadAdminReports();
   if (type === 'chat-changed') tasks.push(refreshAdminChatUnread());
 
   await Promise.allSettled(tasks);
@@ -1939,16 +1935,16 @@ async function loadAdminClaims() {
     }
 
     container.innerHTML = claims.map(c => `
-      <tr data-claim-id="${c.claimID}">
-        <td>${c.userName}</td>
-        <td>${c.email}</td>
-        <td>${c.itemTitle}${c.hasAttachment ? '<br><button type="button" onclick="downloadClaimAttachment(' + Number(c.claimID) + ', this)">Download attachment</button>' : ''}</td>
-        <td><span class="badge badge-${c.itemType}">${c.itemType.toUpperCase()}</span></td>
+      <tr data-claim-id="${ASAHtml.escape(c.claimID)}">
+        <td>${ASAHtml.escape(c.userName)}</td>
+        <td>${ASAHtml.escape(c.email)}</td>
+        <td>${ASAHtml.escape(c.itemTitle)}${c.hasAttachment ? '<br><button type="button" onclick="downloadClaimAttachment(' + Number(c.claimID) + ', this)">Download attachment</button>' : ''}</td>
+        <td><span class="badge badge-${ASAHtml.escape(c.itemType)}">${c.itemType.toUpperCase()}</span></td>
         <td><span class="badge badge-${c.claimStatus === 'pending' ? 'pending' : c.claimStatus === 'approved' ? 'claimed' : 'danger'}">${c.claimStatus.toUpperCase()}</span></td>
         <td>
           ${c.claimStatus === 'pending' ? `
-            <button class="btn-action btn-approve" onclick="openClaimDecisionModal(${c.claimID}, 'approve', '${String(c.itemTitle || 'item').replace(/'/g, '&#39;')}', '${String(c.pickupLocationSource || 'Campus').replace(/'/g, '&#39;')}')">Approve</button>
-            <button class="btn-action btn-reject" onclick="openClaimDecisionModal(${c.claimID}, 'reject', '${String(c.itemTitle || 'item').replace(/'/g, '&#39;')}')">Reject</button>
+            <button class="btn-action btn-approve" onclick="openClaimDecisionModal(${ASAHtml.escape(c.claimID)}, 'approve', '${ASAHtml.jsString(c.itemTitle || 'item')}', '${ASAHtml.jsString(c.pickupLocationSource || 'Campus')}')">Approve</button>
+            <button class="btn-action btn-reject" onclick="openClaimDecisionModal(${ASAHtml.escape(c.claimID)}, 'reject', '${ASAHtml.jsString(c.itemTitle || 'item')}')">Reject</button>
           ` : '-'}
         </td>
       </tr>
@@ -2014,17 +2010,17 @@ async function loadAdminUsers() {
     }
 
     container.innerHTML = users.map(u => `
-      <tr data-user-id="${u.userID}">
-        <td>${u.userName}</td>
-        <td>${u.email}</td>
-        <td><span class="badge badge-${u.role === 'Admin' ? 'claimed' : 'pending'}">${u.role}</span></td>
-        <td><span class="badge badge-${u.userStatus === 'active' ? 'claimed' : 'danger'}">${u.userStatus}</span></td>
+      <tr data-user-id="${ASAHtml.escape(u.userID)}">
+        <td>${ASAHtml.escape(u.userName)}</td>
+        <td>${ASAHtml.escape(u.email)}</td>
+        <td><span class="badge badge-${u.role === 'Admin' ? 'claimed' : 'pending'}">${ASAHtml.escape(u.role)}</span></td>
+        <td><span class="badge badge-${u.userStatus === 'active' ? 'claimed' : 'danger'}">${ASAHtml.escape(u.userStatus)}</span></td>
         <td>
           ${u.roleDisabled
             ? '<span aria-label="Disabled account">—</span>'
             : u.userStatus === 'active'
-            ? `<button class="btn-action btn-reject" onclick="setUserStatus(${u.userID}, 'suspended', this)">Suspend</button>`
-            : `<button class="btn-action btn-approve" onclick="setUserStatus(${u.userID}, 'active', this)">Activate</button>`
+            ? `<button class="btn-action btn-reject" onclick="setUserStatus(${ASAHtml.escape(u.userID)}, 'suspended', this)">Suspend</button>`
+            : `<button class="btn-action btn-approve" onclick="setUserStatus(${ASAHtml.escape(u.userID)}, 'active', this)">Activate</button>`
           }
         </td>
       </tr>
@@ -2073,7 +2069,7 @@ async function loadAdminAppeals() {
     }
 
     container.innerHTML = appeals.map(a => `
-      <tr data-appeal-id="${a.appealID}">
+      <tr data-appeal-id="${ASAHtml.escape(a.appealID)}">
         <td>${escapeHtml(a.userName || 'Unknown')}</td>
         <td><span class="badge badge-pending">${escapeHtml(a.role || 'User')}</span></td>
         <td>${escapeHtml(a.itemTitle || 'Untitled item')}</td>
@@ -2119,7 +2115,7 @@ async function submitAdminPasswordChange(e) {
   const newPassword     = document.getElementById('newPass')?.value;
   const confirmPass     = document.getElementById('confirmPass')?.value;
   if (!currentPassword || !newPassword || !confirmPass) { showToast('error', 'Required', 'Please fill in all password fields.'); return; }
-  if (newPassword.length < 8) { showToast('error', 'Too Short', 'New password must be at least 8 characters.'); return; }
+  if ((newPassword.length < 8 || new TextEncoder().encode(newPassword).length > 72 || /^\d+$/.test(newPassword) || /^(.)\1+$/u.test(newPassword) || /^(password|password1|password123|qwerty123|letmein123|admin123|welcome123)$/i.test(newPassword))) { showToast('error', 'Too Short', 'New password must be at least 8 characters.'); return; }
   if (newPassword !== confirmPass) { showToast('error', 'Mismatch', 'Passwords do not match.'); return; }
   try {
     const res = await fetch(`${ADMIN_API_BASE}/users/change-password`, {

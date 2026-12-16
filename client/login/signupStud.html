@@ -833,11 +833,11 @@
 
       hasError = true;
 
-    } else if (password.length < 8) {
+    } else if ((password.length < 8 || new TextEncoder().encode(password).length > 72 || /^\d+$/.test(password) || /^(.)\1+$/u.test(password) || /^(password|password1|password123|qwerty123|letmein123|admin123|welcome123)$/i.test(password))) {
 
       setFieldError(
         'password',
-        'Password must be at least 8 characters'
+        'Use 8 or more characters, up to 72 UTF-8 bytes. Avoid common or numeric-only passwords.'
       );
 
       hasError = true;
@@ -894,7 +894,7 @@
       startResendCooldown();
 
       showToast(
-        'OTP sent successfully!',
+        'Check your email for a verification code. You can also request a new code.',
         'success'
       );
 

@@ -54,7 +54,8 @@ module.exports = function createIssueReportRoutes({ db, authenticateAdmin }) {
     )`);
   }
 
-  router.post('/', optionalAuthenticate, async (req, res) => {
+  const { limitRequests } = require('../security-controls');
+  router.post('/', limitRequests('issue', 10, 15), optionalAuthenticate, async (req, res) => {
     const issueType = String(req.body.issueType || '').trim();
     const description = String(req.body.description || '').trim();
     const reporterNameInput = String(req.body.reporterName || '').trim();

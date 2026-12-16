@@ -15,6 +15,7 @@ const DASHBOARD_PAGE_SIZE = 10;
 const dashboardPageNumbers = new Map();
 let buildingPhotos = {};
 let pickupLocations = [];
+let pickupLocationDirections = {};
 let dashboardProfilePhotoData = null;
 let dashboardItemsCache = [];
 let dashboardClaimsCache = [];
@@ -99,7 +100,7 @@ function renderDashboardNotifications(notifs = []) {
   list.innerHTML = rows.slice(0, 6).map(n => `
     <button type="button" class="notif-item ${Number(n.isRead) === 0 || n.isRead === false ? 'unread' : ''}" onclick="openDashboardNotification(${Number(n.notifID) || 0}, ${n.itemID ? Number(n.itemID) : 'null'})">
       <div class="notif-icon-box admin-bg"><i class="fa-solid fa-bell"></i></div>
-      <div class="notif-text"><p>${n.message || 'Notification'}</p><span class="notif-time">${formatLogDate(n.createdAt)}</span></div>
+      <div class="notif-text"><p>${ASAHtml.escape(n.message || 'Notification')}</p><span class="notif-time">${formatLogDate(n.createdAt)}</span></div>
       ${Number(n.isRead) === 0 || n.isRead === false ? '<div class="status-dot"></div>' : ''}
     </button>
   `).join('');
@@ -354,6 +355,7 @@ function buildBuildingGrid() {
       </div>
       <div class="building-card-info">
         <p>${escapeDashHtml(loc)}</p>
+        ${pickupLocationDirections[loc] && pickupLocationDirections[loc] !== loc ? `<small style="display:block;color:var(--text-muted);line-height:1.45;margin:4px 0 8px">${escapeDashHtml(pickupLocationDirections[loc])}</small>` : ''}
         ${buildingPhotos[loc] ? '<span style="color:green"><i class="fa-solid fa-check" aria-hidden="true"></i> Photo set</span>' : '<span>No photo</span>'}
       </div>
     </div>`
@@ -373,11 +375,17 @@ function escapeDashHtml(value) {
   return String(value ?? '').replace(/[&<>"']/g, ch => ({ '&':'&amp;', '<':'&lt;', '>':'&gt;', '"':'&quot;', "'":'&#39;' }[ch]));
 }
 
+function formatDashPickupLocation(name) {
+  const directions = pickupLocationDirections[name];
+  return directions && directions !== name ? name + ' - ' + directions : name;
+}
+
 async function loadDashboardPickupLocations() {
   try {
     const rows = await dashFetch('/pickup-locations');
     if (!Array.isArray(rows)) return;
     pickupLocations = rows.map(location => location.storageName || location.building).filter(Boolean);
+    pickupLocationDirections = Object.fromEntries(rows.map(location => [location.storageName || location.building, location.building]).filter(([name, directions]) => !!name && !!directions));
     buildingPhotos = Object.fromEntries(rows
       .map(location => [location.storageName || location.building, location.photoData])
       .filter(([name, photo]) => !!name && !!photo));
@@ -388,7 +396,7 @@ async function loadDashboardPickupLocations() {
       if (!locationSelect) return;
       const current = locationSelect.value;
       locationSelect.innerHTML = '<option value="">All Locations</option>' + pickupLocations.map(location =>
-        `<option value="${escapeDashHtml(location)}">${escapeDashHtml(location)}</option>`
+        `<option value="${escapeDashHtml(location)}">${escapeDashHtml(formatDashPickupLocation(location))}</option>`
       ).join('');
       if (pickupLocations.includes(current)) locationSelect.value = current;
       applyDashboardFilters(pageID);
@@ -448,8 +456,8 @@ function showToast(type, title, msg) {
   t.innerHTML = `
     <div class="toast-icon">${icons[type] || icons.info}</div>
     <div class="toast-body">
-      <div class="toast-title">${title}</div>
-      <div class="toast-msg">${msg}</div>
+      <div class="toast-title">${ASAHtml.escape(title)}</div>
+      <div class="toast-msg">${ASAHtml.escape(msg)}</div>
     </div>
     <button class="toast-close" onclick="killToast(this.parentElement)"><i class="fa-solid fa-xmark"></i></button>
     <div class="toast-progress"></div>`;
@@ -767,7 +775,7 @@ async function loadDashboardProfile() {
 }
 
 function dashBadge(status) {
-  const cls = status === 'approved' ? 'badge-approved' : status === 'claimed' ? 'badge-claimed' : status === 'rejected' ? 'badge-danger' : 'badge-pending';
+  const cls = ['approved','active'].includes(status) ? 'badge-approved' : status === 'claimed' ? 'badge-claimed' : status === 'rejected' ? 'badge-danger' : 'badge-pending';
   return `<span class="badge ${cls}">${String(status || 'pending')}</span>`;
 }
 
@@ -837,12 +845,12 @@ function renderItemRows(tbodyId, items) {
     const img = `<div style="width:40px;height:40px;background:${isFound ? '#dcfce7' : '#dbeafe'};border-radius:8px;display:flex;align-items:center;justify-content:center">${itemIcon}</div>`;
     const rawDate = i.createdAt || i.dateOccured;
     const date = formatLogDate(rawDate);
-    const rowData = `data-filterable="1" data-category="${i.category || 'General'}" data-status="${i.itemStatus || 'pending'}" data-date="${dateKey(rawDate)}" data-type="${i.itemType || ''}" data-location="${i.locationDetail || i.location || ''}"`;
-    const actions = `<button class="list-btn" title="View post" onclick="openDashboardItem(${i.itemID})"><i class="fa-solid fa-eye"></i></button><button class="list-btn" title="Delete post" onclick="deleteDashboardItem(${i.itemID})"><i class="fa-solid fa-trash"></i></button>`;
+    const rowData = `data-filterable="1" data-category="${ASAHtml.escape(i.category || 'General')}" data-status="${ASAHtml.escape(i.itemStatus || 'pending')}" data-date="${dateKey(rawDate)}" data-type="${ASAHtml.escape(i.itemType || '')}" data-location="${ASAHtml.escape(i.locationDetail || i.location || '')}"`;
+    const actions = `<button class="list-btn" title="View post" onclick="openDashboardItem(${ASAHtml.escape(i.itemID)})"><i class="fa-solid fa-eye"></i></button><button class="list-btn" title="Delete post" onclick="deleteDashboardItem(${ASAHtml.escape(i.itemID)})"><i class="fa-solid fa-trash"></i></button>`;
     if (tbodyId === 'found-tbody') {
-      return `<tr data-item-id="${i.itemID}" ${rowData}><td>${img}</td><td>${i.title}</td><td>${i.category || 'General'}</td><td>${date}</td><td>${i.locationDetail || i.location || ''}</td><td>${dashBadge(i.itemStatus)}</td><td>${actions}</td></tr>`;
+      return `<tr data-item-id="${ASAHtml.escape(i.itemID)}" ${rowData}><td>${img}</td><td>${ASAHtml.escape(i.title)}</td><td>${ASAHtml.escape(i.category || 'General')}</td><td>${date}</td><td>${ASAHtml.escape(i.locationDetail || i.location || '')}</td><td>${dashBadge(['approved', 'pending'].includes(i.itemStatus) ? 'active' : i.itemStatus)}</td><td>${actions}</td></tr>`;
     }
-    return `<tr data-item-id="${i.itemID}" ${rowData}><td>${img}</td><td>${i.title}</td><td>${i.category || 'General'}</td><td>${date}</td><td>${dashBadge(i.itemStatus)}</td><td>${actions}</td></tr>`;
+    return `<tr data-item-id="${ASAHtml.escape(i.itemID)}" ${rowData}><td>${img}</td><td>${ASAHtml.escape(i.title)}</td><td>${ASAHtml.escape(i.category || 'General')}</td><td>${date}</td><td>${dashBadge(['approved', 'pending'].includes(i.itemStatus) ? 'active' : i.itemStatus)}</td><td>${actions}</td></tr>`;
   }).join('') : `<tr><td colspan="${colspan}" style="text-align:center;padding:24px;color:#9ca3af">No records found.</td></tr>`;
   applyDashboardFilters(`page-${tbodyId.replace('-tbody', '')}`);
 }
@@ -884,9 +892,9 @@ function renderActivityLogs(items, claims, appeals) {
     logsBody.innerHTML = logs.length ? logs.map((log, index) => `
       <tr>
         <td>${String(index + 1).padStart(3, '0')}</td>
-        <td>${log.user}</td>
-        <td>${log.action}</td>
-        <td>${log.item}</td>
+        <td>${ASAHtml.escape(log.user)}</td>
+        <td>${ASAHtml.escape(log.action)}</td>
+        <td>${ASAHtml.escape(log.item)}</td>
         <td>${formatLogDate(log.date)}</td>
       </tr>
     `).join('') : `<tr><td colspan="5" style="text-align:center;padding:24px;color:#9ca3af">No activity yet.</td></tr>`;
@@ -898,8 +906,8 @@ function renderActivityLogs(items, claims, appeals) {
       <div class="act-item">
         <span class="act-dot dot-green"></span>
         <div class="act-text">
-          <strong>${log.action}</strong><br>
-          ${log.user} - ${log.item}
+          <strong>${ASAHtml.escape(log.action)}</strong><br>
+          ${ASAHtml.escape(log.user)} - ${ASAHtml.escape(log.item)}
         </div>
         <span class="act-time">${formatLogDate(log.date)}</span>
       </div>
@@ -909,14 +917,14 @@ function renderActivityLogs(items, claims, appeals) {
 
 
 function safeJsText(value) {
-  return String(value || '').replace(/\\/g, '\\\\').replace(/'/g, "\\'");
+  return String(value ?? '').replace(/[^a-zA-Z0-9 _.,()-]/g, ch => String.fromCharCode(92) + 'u' + ch.charCodeAt(0).toString(16).padStart(4, '0'));
 }
 
 function populateDashPickupSelect(selectedLocation = '') {
   const select = document.getElementById('dashClaimPickupLocation');
   if (!select) return;
   select.innerHTML = '<option value="">Select a pick-up location</option>' + pickupLocations.map(location =>
-    `<option value="${escapeDashHtml(location)}">${escapeDashHtml(location)}</option>`
+    `<option value="${escapeDashHtml(location)}">${escapeDashHtml(formatDashPickupLocation(location))}</option>`
   ).join('');
   select.value = pickupLocations.includes(selectedLocation) ? selectedLocation : (pickupLocations[0] || '');
 }
@@ -939,8 +947,7 @@ function ensureDashClaimDecisionModal() {
         <select class="form-input" id="dashClaimPickupLocation">
           <option value="">Select a pick-up location</option>
         </select>
-        <label class="form-label" style="margin-top:12px">Available Schedule</label>
-        <input class="form-input" id="dashClaimPickupSchedule" placeholder="Example: May 18, 2026, 9:00 AM - 4:00 PM">
+        ${window.asaPickupScheduleFields('dashClaimPickupSchedule')}
       </div>
       <label class="form-label" style="margin-top:12px">Message / Note</label>
       <textarea class="form-textarea" id="dashClaimAdminNote" placeholder="Optional note for the claimant"></textarea>
@@ -968,7 +975,7 @@ function openDashClaimDecisionModal(claimID, action, itemTitle = 'this item', pi
   document.getElementById('dashClaimApproveFields').style.display = action === 'approve' ? 'block' : 'none';
   populateDashPickupSelect(pickupLocation);
   if (!pickupLocations.length) loadDashboardPickupLocations().then(() => populateDashPickupSelect(pickupLocation));
-  document.getElementById('dashClaimPickupSchedule').value = '';
+  window.asaResetPickupSchedule('dashClaimPickupSchedule');
   document.getElementById('dashClaimAdminNote').value = '';
   modal.classList.add('active');
 }
@@ -980,9 +987,14 @@ function closeDashClaimDecisionModal() {
 async function submitDashClaimDecision() {
   const claimID = document.getElementById('dashClaimDecisionID').value;
   const action = document.getElementById('dashClaimDecisionAction').value;
+  let schedule = {};
+  if (action === 'approve') {
+    try { schedule = window.asaReadPickupSchedule('dashClaimPickupSchedule'); }
+    catch (error) { showToast('error', 'Missing Details', error.message); return; }
+  }
   const payload = {
     pickupLocation: document.getElementById('dashClaimPickupLocation').value,
-    pickupSchedule: document.getElementById('dashClaimPickupSchedule').value.trim(),
+    ...schedule,
     adminNote: document.getElementById('dashClaimAdminNote').value.trim()
   };
 
@@ -1020,13 +1032,13 @@ function renderClaims(claims) {
   const overview = document.getElementById('overview-pending-body');
   if (overview) {
     overview.innerHTML = pending.length ? pending.map(c => `
-      <tr data-filterable="1" data-role="${c.role || ''}" data-status="${c.claimStatus || 'pending'}" data-date="${dateKey(c.createdAt)}" data-type="${c.itemType || ''}">
-        <td>${c.itemTitle || 'Untitled item'}</td>
-        <td>${c.userName || 'Unknown'}${c.email ? ` (${c.email})` : ''}</td>
-        <td>${c.itemType || 'Item'}</td>
+      <tr data-filterable="1" data-role="${ASAHtml.escape(c.role || '')}" data-status="${ASAHtml.escape(c.claimStatus || 'pending')}" data-date="${dateKey(c.createdAt)}" data-type="${ASAHtml.escape(c.itemType || '')}">
+        <td>${ASAHtml.escape(c.itemTitle || 'Untitled item')}</td>
+        <td>${ASAHtml.escape(c.userName || 'Unknown')}${c.email ? ` (${ASAHtml.escape(c.email)})` : ''}</td>
+        <td>${ASAHtml.escape(c.itemType || 'Item')}</td>
         <td>${formatLogDate(c.createdAt)}</td>
         <td>${dashBadge(c.claimStatus)}</td>
-        <td><button class="list-btn" title="View post" onclick="openDashboardItem(${c.itemID})"><i class="fa-solid fa-eye"></i></button> <button class="list-btn" title="Approve claim" onclick="openDashClaimDecisionModal(${c.claimID}, 'approve', '${safeJsText(c.itemTitle || "item")}', '${safeJsText(c.pickupLocationSource || "Campus")}')"><i class="fa-solid fa-check"></i></button> <button class="list-btn" title="Reject claim" onclick="openDashClaimDecisionModal(${c.claimID}, 'reject', '${safeJsText(c.itemTitle || "item")}')"><i class="fa-solid fa-xmark"></i></button></td>
+        <td><button class="list-btn" title="View post" onclick="openDashboardItem(${ASAHtml.escape(c.itemID)})"><i class="fa-solid fa-eye"></i></button> <button class="list-btn" title="Approve claim" onclick="openDashClaimDecisionModal(${ASAHtml.escape(c.claimID)}, 'approve', '${safeJsText(c.itemTitle || "item")}', '${safeJsText(c.pickupLocationSource || "Campus")}')"><i class="fa-solid fa-check"></i></button> <button class="list-btn" title="Reject claim" onclick="openDashClaimDecisionModal(${ASAHtml.escape(c.claimID)}, 'reject', '${safeJsText(c.itemTitle || "item")}')"><i class="fa-solid fa-xmark"></i></button></td>
       </tr>
     `).join('') : `<tr><td colspan="6" style="text-align:center;padding:24px;color:#9ca3af">No pending claims.</td></tr>`;
   }
@@ -1034,14 +1046,14 @@ function renderClaims(claims) {
   const pendingBody = document.getElementById('pending-tbody');
   if (pendingBody) {
     pendingBody.innerHTML = pending.length ? pending.map(c => `
-      <tr data-filterable="1" data-role="${c.role || ''}" data-status="${c.claimStatus || 'pending'}" data-date="${dateKey(c.createdAt)}" data-type="${c.itemType || ''}">
+      <tr data-filterable="1" data-role="${ASAHtml.escape(c.role || '')}" data-status="${ASAHtml.escape(c.claimStatus || 'pending')}" data-date="${dateKey(c.createdAt)}" data-type="${ASAHtml.escape(c.itemType || '')}">
         <td>${claimProofCell(c)}</td>
-        <td>${c.userName || 'Unknown'}${c.email ? ` (${c.email})` : ''}</td>
-        <td>${c.itemTitle || 'Untitled item'}</td>
-        <td>${c.itemType || 'Item'}</td>
+        <td>${ASAHtml.escape(c.userName || 'Unknown')}${c.email ? ` (${ASAHtml.escape(c.email)})` : ''}</td>
+        <td>${ASAHtml.escape(c.itemTitle || 'Untitled item')}</td>
+        <td>${ASAHtml.escape(c.itemType || 'Item')}</td>
         <td>${formatLogDate(c.createdAt)}</td>
         <td>${dashBadge(c.claimStatus)}</td>
-        <td><button class="list-btn" title="View post" onclick="openDashboardItem(${c.itemID})"><i class="fa-solid fa-eye"></i></button> <button class="list-btn" title="Approve claim" onclick="openDashClaimDecisionModal(${c.claimID}, 'approve', '${safeJsText(c.itemTitle || "item")}', '${safeJsText(c.pickupLocationSource || "Campus")}')"><i class="fa-solid fa-check"></i></button> <button class="list-btn" title="Reject claim" onclick="openDashClaimDecisionModal(${c.claimID}, 'reject', '${safeJsText(c.itemTitle || "item")}')"><i class="fa-solid fa-xmark"></i></button></td>
+        <td><button class="list-btn" title="View post" onclick="openDashboardItem(${ASAHtml.escape(c.itemID)})"><i class="fa-solid fa-eye"></i></button> <button class="list-btn" title="Approve claim" onclick="openDashClaimDecisionModal(${ASAHtml.escape(c.claimID)}, 'approve', '${safeJsText(c.itemTitle || "item")}', '${safeJsText(c.pickupLocationSource || "Campus")}')"><i class="fa-solid fa-check"></i></button> <button class="list-btn" title="Reject claim" onclick="openDashClaimDecisionModal(${ASAHtml.escape(c.claimID)}, 'reject', '${safeJsText(c.itemTitle || "item")}')"><i class="fa-solid fa-xmark"></i></button></td>
       </tr>
     `).join('') : `<tr><td colspan="7" style="text-align:center;padding:24px;color:#9ca3af">No pending claim items.</td></tr>`;
     applyDashboardFilters('page-pending');
@@ -1049,9 +1061,9 @@ function renderClaims(claims) {
 }
 
 function renderUpdates(items) {
-  const visible = items.filter(i => !['approved', 'rejected'].includes(String(i.itemStatus || '').toLowerCase())).slice(0, 10);
-  const overviewRows = visible.map(i => `<tr><td>${i.itemID}</td><td>${i.title}</td><td>${i.category || 'General'}</td><td>${formatLogDate(i.createdAt || i.dateOccured)}</td><td>${dashBadge(i.itemStatus)}</td></tr>`).join('');
-  const updateRows = visible.map(i => `<tr data-filterable="1" data-type="${i.itemType || ''}" data-status="${i.itemStatus || 'pending'}" data-date="${dateKey(i.createdAt || i.dateOccured)}"><td>${i.title}</td><td>${i.reporterName || 'Unknown'}</td><td>${i.category || 'General'}</td><td>${i.itemType || 'Item'}</td><td>${dashBadge(i.itemStatus)}</td><td>${formatLogDate(i.createdAt || i.dateOccured)}</td></tr>`).join('');
+  const visible = items.filter(i => String(i.itemStatus || '').toLowerCase() !== 'rejected').slice(0, 10);
+  const overviewRows = visible.map(i => `<tr><td>${i.itemID}</td><td>${ASAHtml.escape(i.title)}</td><td>${ASAHtml.escape(i.category || 'General')}</td><td>${formatLogDate(i.createdAt || i.dateOccured)}</td><td>${dashBadge(['approved', 'pending'].includes(i.itemStatus) ? 'active' : i.itemStatus)}</td></tr>`).join('');
+  const updateRows = visible.map(i => `<tr data-filterable="1" data-type="${i.itemType || ''}" data-status="${i.itemStatus || 'pending'}" data-date="${dateKey(i.createdAt || i.dateOccured)}"><td>${ASAHtml.escape(i.title)}</td><td>${ASAHtml.escape(i.reporterName || 'Unknown')}</td><td>${ASAHtml.escape(i.category || 'General')}</td><td>${i.itemType || 'Item'}</td><td>${dashBadge(['approved', 'pending'].includes(i.itemStatus) ? 'active' : i.itemStatus)}</td><td>${formatLogDate(i.createdAt || i.dateOccured)}</td></tr>`).join('');
   const overviewBody = document.getElementById('overview-updates-body');
   const updatesBody = document.getElementById('updates-tbody');
   if (overviewBody) overviewBody.innerHTML = overviewRows || `<tr><td colspan="5" style="text-align:center;padding:24px;color:#9ca3af">No recent updates.</td></tr>`;
@@ -1062,7 +1074,7 @@ function renderUpdates(items) {
 function renderUsers(users) {
   const tbody = document.getElementById('users-tbody');
   if (!tbody) return;
-  tbody.innerHTML = users.map(u => `<tr data-filterable="1" data-role="${u.role || ''}" data-status="${u.userStatus || ''}" data-date="${dateKey(u.createdAt)}"><td></td><td>${u.userName}</td><td>${u.email}</td><td>${u.role}</td><td>${formatLogDate(u.createdAt)}</td><td>${dashBadge(u.userStatus)}</td><td></td></tr>`).join('');
+  tbody.innerHTML = users.map(u => `<tr data-filterable="1" data-role="${ASAHtml.escape(u.role || '')}" data-status="${ASAHtml.escape(u.userStatus || '')}" data-date="${dateKey(u.createdAt)}"><td></td><td>${ASAHtml.escape(u.userName)}</td><td>${ASAHtml.escape(u.email)}</td><td>${ASAHtml.escape(u.role)}</td><td>${formatLogDate(u.createdAt)}</td><td>${dashBadge(u.userStatus)}</td><td></td></tr>`).join('');
   applyDashboardFilters('page-users');
 }
 
@@ -1070,11 +1082,11 @@ function renderReports(appeals) {
   const tbody = document.getElementById('reports-tbody');
   if (!tbody) return;
   tbody.innerHTML = appeals.length ? appeals.map(a => `
-    <tr data-filterable="1" data-type="${a.itemType || ''}" data-status="${a.itemStatus || ''}" data-date="${dateKey(a.createdAt)}">
-      <td>${a.appealID}</td>
-      <td>${a.itemTitle}</td>
-      <td>${a.role} (${a.userName})</td>
-      <td>${a.reason}</td>
+    <tr data-filterable="1" data-type="${ASAHtml.escape(a.itemType || '')}" data-status="${ASAHtml.escape(a.itemStatus || '')}" data-date="${dateKey(a.createdAt)}">
+      <td>${ASAHtml.escape(a.appealID)}</td>
+      <td>${ASAHtml.escape(a.itemTitle)}</td>
+      <td>${ASAHtml.escape(a.role)} (${ASAHtml.escape(a.userName)})</td>
+      <td>${ASAHtml.escape(a.reason)}</td>
       <td>${formatLogDate(a.createdAt)}</td>
       <td>${dashBadge(a.itemStatus)}</td>
       <td></td>
