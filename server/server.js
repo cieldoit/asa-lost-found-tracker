@@ -85,10 +85,11 @@ function buildVerificationEmail({ code, verificationUrl, name = 'there', intro =
 }
 
 const production = process.env.NODE_ENV === 'production';
-if (production && (!process.env.JWT_SECRET || process.env.JWT_SECRET.length < 32 || !process.env.FRONTEND_URL)) {
-  throw new Error('Production requires a strong JWT_SECRET and FRONTEND_URL.');
+const { configurePublicOrigin } = require('./public-origin');
+const allowedOrigin = configurePublicOrigin(process.env, production);
+if (production && (!process.env.JWT_SECRET || process.env.JWT_SECRET.trim().length < 32)) {
+  throw new Error('Production requires JWT_SECRET with at least 32 characters.');
 }
-const allowedOrigin = process.env.FRONTEND_URL;
 if (process.env.TRUST_PROXY_HOPS) {
   const hops = Number(process.env.TRUST_PROXY_HOPS);
   if (!Number.isInteger(hops) || hops < 1 || hops > 5) throw new Error('Invalid TRUST_PROXY_HOPS.');
