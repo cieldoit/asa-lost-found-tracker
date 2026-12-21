@@ -17,7 +17,7 @@ services:
       - key: DB_PASS
         sync: false
       - key: DB_NAME
-        value: asa_db
+        value: defaultdb
       - key: JWT_SECRET
         generateValue: true
       - key: BREVO_API_KEY
@@ -35,6 +35,6 @@ services:
       - key: DB_PORT
         sync: false
       - key: DB_SSL_CA_PATH
-        sync: false
+        value: certs/aiven-ca.pem
       - key: FRONTEND_URL
         sync: false

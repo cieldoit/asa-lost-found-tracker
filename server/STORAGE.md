@@ -6,7 +6,7 @@ ASA keeps its Express backend and MySQL schema. New item, profile and location p
 
 Use server/.env for the active server. Never commit credentials. A local fallback configuration was preserved in server/.env.local. Loading it requires an explicit dotenv override; the server does not automatically use this file.
 
-Aiven requires DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME=asa_db, DB_SSL=true and DB_SSL_CA_PATH if its CA was supplied. Certificate paths resolve relative to server/. Certificate and hostname verification stay enabled. The imported Aiven table names are uppercase to match the SQL used by ASA. Database connections time out after 15 seconds by default.
+Aiven requires DB_HOST, DB_PORT, DB_USER, DB_PASS, DB_NAME=defaultdb, DB_SSL=true and DB_SSL_CA_PATH=certs/aiven-ca.pem. The Aiven CA file is stored under server/certs so Render can deploy it with the app. Certificate and hostname verification stay enabled. The imported Aiven table names are uppercase to match the SQL used by ASA. Database connections time out after 15 seconds by default.
 
 Cloudinary requires CLOUDINARY_CLOUD_NAME, CLOUDINARY_API_KEY and CLOUDINARY_API_SECRET. These are read only by the backend. No upload preset or browser-side secret is needed. Requests use the signed REST Upload API, with no additional SDK dependency.
 
