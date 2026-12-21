@@ -74,7 +74,7 @@ Open `http://localhost:5000` in your browser.
    - Set `DB_SSL=true` for hosted MySQL. Set `DB_SSL_CA_PATH` if your provider requires a CA file.
    - Configure Cloudinary for images and use a verified Brevo sender.
    - Provision administrators explicitly. See [security operations](server/SECURITY-OPERATIONS.md).
-4. For MySQL, use **Railway** or **PlanetScale** as your database host.
+4. For the current Aiven MySQL setup, configure `DB_NAME=defaultdb`, `DB_PORT=10296`, `DB_SSL=true`, and `DB_SSL_CA_PATH=certs/aiven-ca.pem`. Keep the Aiven password in Render's secret environment variable `DB_PASS`; never commit it.
 
 ---
 

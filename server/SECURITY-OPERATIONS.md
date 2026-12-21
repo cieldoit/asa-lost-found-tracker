@@ -10,6 +10,18 @@
 6. Create or update support tables using `ASA_INITIALIZE_SUPPORT_TABLES=true` for a controlled startup after backup. This can alter the chat table. Remove the flag afterward. Avoid `ASA_RUN_LEGACY_INITIALIZATION`, which also changes existing data.
 7. Restart with both initialization flags unset. Confirm schema validation, login, claim approval, retrieval, archive and exports in the test environment.
 
+## New empty database
+
+For a new, empty ASA database only, configure the DB connection with verified TLS,
+then run `node scripts/bootstrap-fresh-database.cjs --apply
+--confirm-empty-database=<exact DB_NAME>` from `server`. The command refuses any
+database that already contains tables. It creates the core ASA tables, category
+and location seeds, and required support tables, then runs the same schema
+validation used at server startup. It creates no accounts or item records.
+Provision an administrator separately with `scripts/provision-admin.cjs` using
+protected one-time environment variables; do not enable legacy initialization
+on normal production startup.
+
 ## Administrator provisioning
 
 Administrators are never created or reactivated by normal startup. An authorized operator can create a new account with `node scripts/provision-admin.cjs --apply` from `server`. Supply `ASA_ADMIN_EMAIL`, `ASA_ADMIN_USERNAME` and `ASA_ADMIN_PASSWORD` through a protected secret mechanism. Use a unique strong password. Do not put the password in shell history, source control or a report. Remove the temporary secret after provisioning. The command refuses an existing identity. Review existing accounts through the authorized administration process.

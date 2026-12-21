@@ -2057,4 +2057,14 @@ async function startServer() {
 }
 
 if (require.main === module) startServer();
+// Expose the same explicit initialization path to the guarded fresh-database
+// operator script. This is never called by normal requests or startup unless
+// an operator explicitly runs the bootstrap command.
+app.initializeDatabaseForOperator = async function initializeDatabaseForOperator() {
+  await ensureDatabaseColumns();
+  await require('./routes/profiles').initialize();
+  await chatRoutes.initialize();
+  await issueReportRoutes.initialize();
+  await verifySecuritySchema();
+};
 module.exports = app;
