@@ -56,7 +56,9 @@ test('new reports publish immediately and legacy pending reports remain visible'
     const listing=await (await fetch(base+'/items/browse')).json();
     assert.deepEqual(listing.map(i=>i.itemID).sort(),[10,11]);
     for (const id of [10,11]) {
-      const response=await fetch(base+'/items/details/'+id);
+      const denied=await fetch(base+'/items/details/'+id);
+      assert.equal(denied.status,401);
+      const response=await fetch(base+'/items/details/'+id,{headers:{Authorization:'Bearer '+token}});
       assert.equal(response.status,200);
       const item=await response.json();assert.equal(item.itemID,id);
       assert.ok(!('finderContact' in item) && !('finderName' in item));

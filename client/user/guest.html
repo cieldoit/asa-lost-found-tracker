@@ -141,7 +141,7 @@
     <div class="home-container">
       <div class="dir-header">
         <h1>Found Items Directory</h1>
-        <p>Items safely turned in by our community. Check if your item has been found here.</p>
+        <p>Browse public found-item listings. Sign in to view full details.</p>
       </div>
 
       <div class="dir-controls">
@@ -159,53 +159,8 @@
     </div>
   </div>
 
-  <div class="modal-overlay" id="itemModal">
-    <div class="modal-container">
-      <button class="modal-report-btn" title="Report this item?" onclick="triggerLoginGate('report')">
-        <i class="fa-solid fa-flag"></i>
-      </button>
-
-      <button class="modal-close-btn" onclick="closeItemModal()">← Back</button>
-
-      <div class="modal-content-layout">
-        <div class="modal-image-sec" id="modalImgSec"></div>
-
-        <div class="modal-info-sec">
-          <div class="modal-badges">
-            <span class="badge" id="modalTypeBadge"></span>
-            <span class="badge badge-claimed">APPROVED</span>
-          </div>
-
-          <h2 id="modalTitle">Item Name</h2>
-
-          <div class="modal-meta">
-            <span id="modalCat"></span>
-            <span id="modalLoc"></span>
-            <span id="modalDate"></span>
-          </div>
-
-          <div class="modal-description">
-            <h4>Description</h4>
-            <p id="modalDesc">—</p>
-          </div>
-
-          <div class="guest-modal-gate">
-            <div class="guest-modal-hint">
-              <i class="fa-solid fa-lock"></i>
-              Login required to claim or report this item.
-            </div>
-
-            <button class="btn-claim" onclick="triggerLoginGate('claim')">
-              Request Claim
-            </button>
-          </div>
-        </div>
-      </div>
-    </div>
-  </div>
-
   <div class="popup-overlay" id="loginGatePopup">
-    <div class="popup-box">
+    <div class="popup-box" role="dialog" aria-modal="true" aria-labelledby="gateTitle" aria-describedby="gateMsg">
       <div class="popup-icon-filled" id="gateIconWrap">
         <i class="fa-solid fa-lock" id="gateIcon"></i>
       </div>

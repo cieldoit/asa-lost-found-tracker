@@ -84,11 +84,13 @@ async function loadGuestStats() {
 }
 async function loadGuestItems() {
   try {
-    const res = await fetch(`${API_URL}/items/browse`);
-    const items = await res.json();
-
-    if (!res.ok) {
-      throw new Error(items.error || "Failed to load items.");
+    const items = [];
+    for (let offset = 0; offset < 10000; offset += 200) {
+      const res = await fetch(`${API_URL}/items/browse?limit=200&offset=${offset}`);
+      const page = await res.json();
+      if (!res.ok || !Array.isArray(page)) throw new Error(page.error || 'Failed to load items.');
+      items.push(...page);
+      if (page.length < 200) break;
     }
 
     guestItems = items;
@@ -104,6 +106,10 @@ async function loadGuestItems() {
 
   } catch (err) {
     console.error("Guest items error:", err);
+    for (const id of ['lostItemsGrid','foundItemsGrid','recentItemsGrid']) {
+      const grid = document.getElementById(id);
+      if (grid) grid.textContent = 'Unable to load listings. Please refresh to try again.';
+    }
   }
 }
 
@@ -149,116 +155,35 @@ function renderGuestItems(containerId, items) {
   }
 
   container.innerHTML = items.map(item => {
-    const isLost = item.itemType === "lost";
-    const date = new Date(item.dateOccured).toLocaleDateString("en-US", {
-      year: "numeric",
-      month: "long",
-      day: "numeric",
-      timeZone: "Asia/Manila"
-    });
-
-    const pickupName = item.locationName || item.location || item.locationDetail || "Campus";
-    const pickupPhoto = item.locationPhoto || "";
-    const itemPhoto = item.itemPhotoData || "";
-    const emoji = getGuestEmoji(item.categoryName, item.itemType, item.title);
-    const gradient = isLost
-      ? "linear-gradient(135deg,#dbeafe,#bfdbfe)"
-      : "linear-gradient(135deg,#dcfce7,#bbf7d0)";
+    const pickupName = item.locationName || 'Campus';
     const fallbackImage = window.ASAItemPlaceholder?.markup(item.title, item.categoryName, item.itemType)
-      || `<div style="width:100%;height:100%;background:${gradient};display:flex;align-items:center;justify-content:center;font-size:48px;">${emoji}</div>`;
-  const imageMarkup = itemPhoto
-      ? `<img src="${ASAHtml.image(itemPhoto)}" alt="${escapeHtml(item.title)} photo">`
-      : !isLost && pickupPhoto
-        ? `<img src="${ASAHtml.image(pickupPhoto)}" alt="${escapeHtml(pickupName)} building photo">`
-        : fallbackImage;
-    const description = item.description || "No description available.";
-
+      || `<div class="guest-placeholder">${getGuestEmoji(item.categoryName, item.itemType, item.title)}</div>`;
     return `
       <div class="item-card"
         data-title="${escapeHtml(item.title)}"
-        data-cat="${escapeHtml(item.categoryName)}"
-        data-desc="${escapeHtml(description)}"
+        data-cat="${escapeHtml(item.categoryName || '')}"
+        data-type="${escapeHtml(item.itemType)}"
         data-loc="${escapeHtml(pickupName)}"
-        data-date="${date}"
-        data-type="${ASAHtml.escape(item.itemType)}"
-        data-photo="${escapeHtml(pickupPhoto)}"
-        data-item-photo="${escapeHtml(itemPhoto)}"
+        role="button" tabindex="0"
+        onkeydown="if(event.key==='Enter'||event.key===' '){event.preventDefault();triggerLoginGate('details')}"
         onclick="triggerLoginGate('details')"
       >
         <div class="card-img-wrap">
-          ${imageMarkup}
-          ${window.FoundRetention?.badgeMarkup(item) || ''}
+          ${fallbackImage}
+
         </div>
 
         <div class="card-info">
-          <h3>${escapeHtml(item.title)}</h3><p class="report-attribution"><strong>${escapeHtml(reportCode(item))}</strong> · Posted by ${escapeHtml(item.reporterName || "Former member")}</p>
-          <span class="category-tag">${escapeHtml(item.categoryName)}</span>
-          <p class="card-desc">${escapeHtml(description.substring(0, 80))}${description.length > 80 ? "..." : ""}</p>
-
+          <h3>${escapeHtml(item.title)}</h3>
+          <span class="category-tag">${escapeHtml(item.categoryName || 'Uncategorized')}</span>
           <div class="card-footer-row">
-            <span>${!isLost && pickupPhoto ? `<img class="building-thumb" src="${ASAHtml.image(pickupPhoto)}" alt="${escapeHtml(pickupName)} building photo">` : '<i class="fa-solid fa-location-dot"></i>'} ${escapeHtml(pickupName)}</span>
+            <span><i class="fa-solid fa-location-dot"></i> ${escapeHtml(pickupName)}</span>
             <span class="view-link">VIEW DETAILS</span>
           </div>
         </div>
       </div>
     `;
   }).join("");
-}
-
-function openItemModal(card) {
-  const type = card.dataset.type;
-  const title = card.dataset.title;
-  const cat = card.dataset.cat;
-  const desc = card.dataset.desc;
-  const loc = card.dataset.loc;
-  const date = card.dataset.date;
-  const photo = card.dataset.photo || "";
-  const itemPhoto = card.dataset.itemPhoto || "";
-
-  const isLost = type === "lost";
-  const emoji = getGuestEmoji(cat, type, title);
-  const gradient = isLost
-    ? "linear-gradient(135deg,#dbeafe,#bfdbfe)"
-    : "linear-gradient(135deg,#dcfce7,#bbf7d0)";
-
-  const imgSec = document.getElementById("modalImgSec");
-  imgSec.style.background = gradient;
-  imgSec.style.minHeight = "240px";
-  imgSec.style.borderRadius = "12px";
-  imgSec.style.fontSize = "80px";
-  imgSec.innerHTML = ASAHtml.sanitize(itemPhoto
-    ? `<img src="${ASAHtml.image(itemPhoto)}" alt="${ASAHtml.escape(title)} photo">`
-    : !isLost && photo
-      ? `<img src="${ASAHtml.image(photo)}" alt="${ASAHtml.escape(loc)} building photo">`
-      : window.ASAItemPlaceholder?.markup(title, cat, type, { minHeight: 240, fontSize: 80 })
-        || `<span style="display:flex;align-items:center;justify-content:center;width:100%;height:100%;min-height:240px">${emoji}</span>`);
-
-  document.getElementById("modalTypeBadge").textContent = type.toUpperCase();
-  document.getElementById("modalTypeBadge").className = `badge badge-${type}`;
-  document.getElementById("modalTitle").textContent = title;
-  document.getElementById("modalCat").innerHTML = `<span class="category-tag">${ASAHtml.escape(cat)}</span>`;
-  document.getElementById("modalLoc").textContent = `Location: ${loc}`;
-  document.getElementById("modalDate").textContent = `Date: ${date}`;
-  document.getElementById("modalDesc").textContent = desc;
-
-  const claimBtn = document.querySelector("#itemModal .btn-claim");
-const gateHint = document.querySelector("#itemModal .guest-modal-hint");
-
-if (claimBtn) {
-  claimBtn.style.display = type === "found" ? "block" : "none";
-}
-
-if (gateHint) {
-  gateHint.style.display = type === "found" ? "block" : "none";
-}
-
-  document.getElementById("itemModal").classList.add("active");
-  document.body.style.overflow = "hidden";
-}
-
-function closeItemModal() {
-  document.getElementById("itemModal").classList.remove("active");
-  document.body.style.overflow = "";
 }
 
 function triggerLoginGate(action = "default") {
@@ -282,11 +207,20 @@ function triggerLoginGate(action = "default") {
     msg.textContent = "You need an account to continue.";
   }
 
-  document.getElementById("loginGatePopup").classList.add("active");
+  if (document.getElementById("loginGatePopup").classList.contains("active")) return;
+  gateTrigger = document.activeElement;
+  const popup = document.getElementById("loginGatePopup");
+  popup.classList.add("active");
+  document.body.style.overflow = "hidden";
+  popup.querySelector('a')?.focus();
 }
 
+let gateTrigger = null;
 function closeLoginGate() {
   document.getElementById("loginGatePopup").classList.remove("active");
+  document.body.style.overflow = "";
+  gateTrigger?.focus();
+  gateTrigger = null;
 }
 
 function filterItems(type) {
@@ -296,10 +230,10 @@ function filterItems(type) {
 
   cards.forEach(card => {
     const title = (card.dataset.title || "").toLowerCase();
-    const desc = (card.dataset.desc || "").toLowerCase();
+    const location = (card.dataset.loc || "").toLowerCase();
     const cat = (card.dataset.cat || "").toLowerCase();
 
-    const matchesSearch = !query || title.includes(query) || desc.includes(query);
+    const matchesSearch = !query || title.includes(query) || location.includes(query) || cat.includes(query);
     const matchesCategory = !catVal || cat === catVal;
 
     card.style.display = matchesSearch && matchesCategory ? "" : "none";
@@ -332,13 +266,20 @@ function escapeHtml(value) {
 }
 
 document.addEventListener("click", (e) => {
-  if (e.target.id === "itemModal") closeItemModal();
   if (e.target.id === "loginGatePopup") closeLoginGate();
 });
 
 document.addEventListener("keydown", (e) => {
+  const popup = document.getElementById("loginGatePopup");
+  if (e.key === "Tab" && popup?.classList.contains("active")) {
+    const controls = [...popup.querySelectorAll("a, button")];
+    if (e.shiftKey && document.activeElement === controls[0]) {
+      e.preventDefault(); controls.at(-1)?.focus();
+    } else if (!e.shiftKey && document.activeElement === controls.at(-1)) {
+      e.preventDefault(); controls[0]?.focus();
+    }
+  }
   if (e.key === "Escape") {
-    closeItemModal();
-    closeLoginGate();
+    if (popup?.classList.contains("active")) closeLoginGate();
   }
 });

@@ -23,7 +23,7 @@ test('Express routes reject suspended sessions and hide unpublished items', asyn
   try {
     assert.equal((await fetch(base + '/api/users/me', { headers: { Authorization: 'Bearer ' + token } })).status, 401);
     assert.equal((await fetch(base + '/api/admin/stats', { headers: { Authorization: 'Bearer ' + token } })).status, 401);
-    assert.equal((await fetch(base + '/api/items/details/1')).status, 404);
+    assert.equal((await fetch(base + '/api/items/details/1')).status, 401);
     assert.deepEqual(await (await fetch(base + '/api/items/browse')).json(), []);
     const missing = await fetch(base + '/api/no-such-route');
     assert.equal(missing.status, 404); assert.match(missing.headers.get('content-type'), /json/);
