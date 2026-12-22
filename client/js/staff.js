@@ -688,8 +688,7 @@ async function submitFoundItem() {
       finderContact: document.getElementById('finderContact').value.trim(),
       categoryID: cat,
       locationID: selectedPickup.id,
-      locationDetail: foundLocFinal,
-      itemPhotoData: await readImageInputData('foundImgInput') || getPreviewImageData('foundImgArea')
+      locationDetail: foundLocFinal
     });
 
     ['finderName','finderContact'].forEach(id=>document.getElementById(id).value='');
@@ -699,7 +698,6 @@ async function submitFoundItem() {
     if (foundLocOtherEl2) { foundLocOtherEl2.value = ''; foundLocOtherEl2.style.display = 'none'; }
     document.getElementById('foundCat').value = '';
     document.getElementById('foundPickup').value = '';
-    if (document.querySelector('#foundImgArea .img-preview-wrap')) removePreview('foundImgArea','foundImgInput');
     updateFoundPickupPreview();
 
     if (submittedReport.alreadySubmitted) showToast('info', 'Already submitted', 'This report was already submitted once. Report ID: ' + submittedReport.reportCode + '.');

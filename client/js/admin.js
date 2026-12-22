@@ -317,8 +317,7 @@ async function submitFoundItem() {
       title, description,
       dateOccured: window.asaLocalDateInputValue(),
       itemType: 'found', finderName, finderContact, categoryID, locationID,
-      locationDetail: foundLocation,
-      itemPhotoData: await readImageInputData('foundImgInput') || getPreviewImageData('foundImgArea')
+      locationDetail: foundLocation
     });
     document.getElementById('foundFinderName').value = '';
     document.getElementById('foundFinderContact').value = '';
@@ -327,7 +326,6 @@ async function submitFoundItem() {
     document.getElementById('foundCat').value = '';
     document.getElementById('foundLoc').value = '';
     document.getElementById('foundPickup').value = '';
-    if (document.querySelector('#foundImgArea .img-preview-wrap')) removePreview('foundImgArea','foundImgInput');
     updateFoundPickupPreview();
     if (data.alreadySubmitted) showToast('info', 'Already submitted', 'This report was already submitted once. Report ID: ' + data.reportCode + '.');
     else showReportSuccess('found', title, data.reportCode);
