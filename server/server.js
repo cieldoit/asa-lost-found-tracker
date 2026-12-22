@@ -236,12 +236,12 @@ async function sweepFoundRetentionReminders() {
 
 function authenticateToken(req, res, next) {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  const token = authHeader?.match(/^Bearer ([^ ]+)$/i)?.[1];
 
-  if (!token) return res.sendStatus(401);
+  if (!token) return res.status(401).json({ error: 'Please log in to continue.', code: 'AUTH_REQUIRED' });
 
   jwt.verify(token, process.env.JWT_SECRET, async (err, user) => {
-    if (err) return res.sendStatus(403);
+    if (err) return res.status(401).json({ error: 'Please log in again.', code: 'AUTH_REQUIRED' });
     if (!await sessionCurrent(user, res)) return;
     req.user = user;
     next();
@@ -250,12 +250,12 @@ function authenticateToken(req, res, next) {
 
 function authenticateAdmin(req, res, next) {
   const authHeader = req.headers['authorization'];
-  const token = authHeader && authHeader.split(' ')[1];
+  const token = authHeader?.match(/^Bearer ([^ ]+)$/i)?.[1];
 
-  if (!token) return res.sendStatus(401);
+  if (!token) return res.status(401).json({ error: 'Please log in to continue.', code: 'AUTH_REQUIRED' });
 
   jwt.verify(token, process.env.JWT_SECRET, async (err, user) => {
-    if (err) return res.sendStatus(403);
+    if (err) return res.status(401).json({ error: 'Please log in again.', code: 'AUTH_REQUIRED' });
     if (!await sessionCurrent(user, res)) return;
 
     if (!isAdminRole(user.role)) {
@@ -279,10 +279,10 @@ app.use('/api/issue-reports', issueReportRoutes.router);
 
 app.get('/api/events', (req, res) => {
   const token = req.headers.authorization?.match(/^Bearer (.+)$/i)?.[1];
-  if (!token) return res.sendStatus(401);
+  if (!token) return res.status(401).json({ error: 'Please log in to continue.', code: 'AUTH_REQUIRED' });
 
   jwt.verify(token, process.env.JWT_SECRET, async (err, user) => {
-    if (err) return res.sendStatus(403);
+    if (err) return res.status(401).json({ error: 'Please log in again.', code: 'AUTH_REQUIRED' });
     if (!await sessionCurrent(user, res)) return;
     realtime.addClient(user, res);
   });
@@ -959,7 +959,7 @@ app.post('/api/claims', authenticateToken, async (req, res) => {
   if (!['student','staff'].includes(String(req.user.role).toLowerCase())) return res.status(403).json({ error: 'Only students and staff can submit claims.' });
   const { itemID, proof, attachmentData } = req.body || {};
   if (!Number.isSafeInteger(Number(itemID)) || Number(itemID) < 1 || typeof proof !== 'string' || !proof.trim() || proof.length > 300)
-    return res.status(400).json({ error: 'Provide a valid item and evidence in 1–300 characters.' });
+    return res.status(400).json({ error: 'Provide a valid item and evidence in 1â€“300 characters.' });
   let attachment, saved = false;
   try {
     if (attachmentData) {
@@ -1082,6 +1082,22 @@ app.get('/api/items/stats', async (req, res) => {
   }
 });
 app.get('/api/items/browse', async (req, res) => {
+  const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
+  const offset = Math.min(1000000, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
+  try {
+    const [items] = await db.execute(`SELECT i.itemID, i.title, i.itemType,
+      i.createdAt, c.categoryName, sl.storageName AS locationName
+      FROM ITEMS i LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
+      LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
+      WHERE i.itemStatus IN ('approved','pending') AND i.resolvedAt IS NULL
+      ORDER BY i.createdAt DESC, i.itemID DESC LIMIT ? OFFSET ?`, [limit, offset]);
+    // Explicit allowlist also protects against future additions to the query.
+    res.json(items.map(i => ({ itemID: i.itemID, title: i.title, itemType: i.itemType,
+      categoryName: i.categoryName, locationName: i.locationName, reportCode: reportCode(i) })));
+  } catch { res.status(503).json({ error: 'Could not fetch items.' }); }
+});
+app.get('/api/items/list', authenticateToken, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   const limit = Math.min(200, Math.max(1, Number.parseInt(req.query.limit, 10) || 100));
   const offset = Math.min(1000000, Math.max(0, Number.parseInt(req.query.offset, 10) || 0));
   try {
@@ -1796,7 +1812,8 @@ app.put('/api/claims/:id/retrieved', authenticateToken, async (req, res) => {
 
 /* ================= ITEM DETAILS ================= */
 
-app.get('/api/items/details/:id', async (req, res) => {
+app.get('/api/items/details/:id', authenticateToken, async (req, res) => {
+  res.set('Cache-Control', 'no-store');
   try {
     const [rows] = await db.execute(`SELECT i.itemID, i.title, i.description, i.itemType,
       i.categoryID, i.locationID, i.locationDetail, i.itemPhotoData, i.dateOccured, i.createdAt,

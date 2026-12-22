@@ -341,15 +341,41 @@ async function apiFetch(endpoint, options = {}) {
   const data = await response.json().catch(() => ({}));
 
   if (!response.ok) {
-    if (response.status === 403 || response.status === 401) {
-      // Do not instantly logout on public endpoints; throw readable error
+    const restrictedItemRequest = /^\/items\/(list|details\/)/.test(endpoint);
+    if (restrictedItemRequest && response.status === 401) {
+      window.dispatchEvent(new CustomEvent('asa-session-required'));
     }
-    const error = new Error(data.error || data.message || 'Something went wrong.');
+    const fallback = response.status === 401 ? 'Please log in again to continue.'
+      : response.status === 403 ? 'You do not have permission to do this.' : 'Something went wrong.';
+    const error = new Error(data.error || data.message || fallback);
     error.code = data.code || null;
+    error.status = response.status;
     throw error;
   }
   return data;
 }
+
+// Keep navigation explicit when a signed-in item session expires.
+window.addEventListener('asa-session-required', () => {
+  if (document.getElementById('asaSessionNotice')) return;
+  const notice = document.createElement('div');
+  notice.id = 'asaSessionNotice';
+  notice.setAttribute('role', 'alert');
+  notice.style.cssText = 'position:fixed;bottom:16px;left:16px;right:16px;max-width:440px;margin:auto;z-index:20000;background:#fff;border:2px solid #1a5c2a;border-radius:14px;padding:14px;color:#172033;box-shadow:0 8px 24px #0003;font:600 14px Poppins,Arial,sans-serif';
+  notice.append('Your session has expired. ');
+  const login = document.createElement('a');
+  login.href = '/login/login.html';
+  login.textContent = 'Log in again';
+  login.style.color = '#1a5c2a';
+  notice.append(login);
+  const dismiss = document.createElement('button');
+  dismiss.type = 'button';
+  dismiss.textContent = 'Dismiss';
+  dismiss.style.cssText = 'margin-left:12px;background:none;border:0;color:#475569;cursor:pointer';
+  dismiss.onclick = () => notice.remove();
+  notice.append(dismiss);
+  document.body.append(notice);
+});
 
 const AuthAPI = {
   async register(name, email, password, role, responsibilityAgreement = false) {
@@ -397,7 +423,7 @@ const ItemsAPI = {
   async browse() {
     const all = [];
     for (let offset = 0; offset < 10000; offset += 200) {
-      const page = await apiFetch('/items/browse?limit=200&offset=' + offset);
+      const page = await apiFetch('/items/list?limit=200&offset=' + offset);
       if (!Array.isArray(page)) throw new Error('Invalid item response.');
       all.push(...page);
       if (page.length < 200) break;
