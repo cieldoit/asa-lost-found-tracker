@@ -992,8 +992,7 @@ async function submitFoundItem() {
       finderContact: document.getElementById('finderContact').value.trim(),
       categoryID: cat,
       locationID: selectedPickup.id,
-      locationDetail,
-      itemPhotoData: await readImageInputData('foundImgInput') || getPreviewImageData('foundImgArea')
+      locationDetail
     });
 
     document.getElementById('finderName').value='';document.getElementById('finderContact').value='';
@@ -1003,7 +1002,6 @@ async function submitFoundItem() {
     document.getElementById('foundCat').value = '';
     document.getElementById('foundLoc').value = '';
     document.getElementById('foundPickup').value = '';
-    if (document.querySelector('#foundImgArea .img-preview-wrap')) removePreview('foundImgArea','foundImgInput');
     updateFoundPickupPreview();
 
     const locOtherEl = document.getElementById('foundLocOther');

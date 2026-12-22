@@ -777,7 +777,9 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
   const userID = req.user.userID;
   const requestKey = String(req.body.requestKey || '').trim();
   if (requestKey && !/^[A-Za-z0-9_-]{16,80}$/.test(requestKey)) return res.status(400).json({ error: 'Invalid report request key.' });
-  let cleanItemPhoto = itemPhotoData || null;
+  // A found-item photo can expose the item and weaken ownership verification.
+  // Ignore the field even if a stale client still sends it.
+  let cleanItemPhoto = itemType === 'found' ? null : (itemPhotoData || null);
 
   if (cleanItemPhoto && cleanItemPhoto.length > 6_000_000) {
     return res.status(413).json({ error: "Item photo is too large. Please upload a smaller image." });
@@ -790,6 +792,7 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
   let uploadedPhoto;
   let itemSaved = false;
   let reportConnection;
+  let successResponse;
   try {
     let reservationID=req.body.reservationID;
     if (requestKey) {
@@ -866,53 +869,62 @@ app.post('/api/items/post', authenticateToken, async (req, res) => {
     const safety = require('./item-safety');
     const screening = safety.screeningReason(title, description);
     if (screening) await safety.notifyScreening(reportConnection, result.insertId, title, screening);
-    await reportConnection.commit();reportConnection.release();reportConnection=null;
+    successResponse = {
+      message: 'Item posted successfully.',
+      itemID: reservation.id,
+      reportCode: reportCode({ itemID: reservation.id, itemType, createdAt: reservation.createdAt })
+    };
+    await reportConnection.commit();
     itemSaved = true;
-    const [[savedReport]]=await db.execute('SELECT itemID,itemType,createdAt FROM ITEMS WHERE itemID=?',[result.insertId]);
+    const committedConnection = reportConnection;
+    reportConnection = null;
+    committedConnection.release();
 
-    const [users] = await db.execute(
-  'SELECT userName FROM USERS WHERE userID = ?',
-  [userID]
-);
+    // The record is committed now. Notification failures must not report a
+    // failed submission or cause the client to retry an already saved item.
+    try {
+      const [users] = await db.execute('SELECT userName FROM USERS WHERE userID = ?', [userID]);
+      const userName = users[0]?.userName || 'Someone';
+      const message = `${userName} reported a ${itemType} item: "${title}".`;
+      const [admins] = await db.execute(
+        `SELECT userID FROM USERS WHERE LOWER(role) = 'admin' AND userID <> ?`,
+        [userID]
+      );
+      const notificationResults = await Promise.allSettled([
+        db.execute('INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)', [userID, reservation.id, message]),
+        ...admins.map(admin => db.execute(
+          'INSERT INTO NOTIFICATIONS (userID, itemID, message) VALUES (?, ?, ?)',
+          [admin.userID, reservation.id, message]
+        ))
+      ]);
+      notificationResults.forEach(notificationResult => {
+        if (notificationResult.status === 'rejected') {
+          console.warn('Item saved, but a report notification could not be created:', notificationResult.reason);
+        }
+      });
+    } catch (notificationError) {
+      console.warn('Item saved, but report notifications could not be created:', notificationError);
+    }
 
-const userName = users[0]?.userName || "Someone";
+    try {
+      realtime.emitToAll('items-changed', { reason: 'item-posted', itemID: reservation.id });
+      realtime.emitToRole('admin', 'admin-data-changed', { reason: 'item-posted', itemID: reservation.id });
+      if (screening) realtime.emitToRole('admin', 'notifications-changed', { reason: 'item-screening', itemID: reservation.id });
+      realtime.emitToUser(userID, 'notifications-changed', { reason: 'item-posted', itemID: reservation.id });
+    } catch (realtimeError) {
+      console.warn('Item saved, but realtime updates could not be sent:', realtimeError);
+    }
 
-await db.execute(`
-  INSERT INTO NOTIFICATIONS (userID, itemID, message)
-  VALUES (?, ?, ?)
-`, [
-  userID,
-  result.insertId,
-  `${userName} reported a ${itemType} item: "${title}".`
-]);
-
-const [admins] = await db.execute(
-  `SELECT userID FROM USERS WHERE LOWER(role) = 'admin' AND userID <> ?`,
-  [userID]
-);
-await Promise.all(admins.map(admin => db.execute(`
-  INSERT INTO NOTIFICATIONS (userID, itemID, message)
-  VALUES (?, ?, ?)
-`, [
-  admin.userID,
-  result.insertId,
-  `${userName} reported a ${itemType} item: "${title}".`
-])));
-
-    realtime.emitToAll('items-changed', { reason: 'item-posted', itemID: result.insertId });
-    realtime.emitToRole('admin', 'admin-data-changed', { reason: 'item-posted', itemID: result.insertId });
-    if (screening) realtime.emitToRole('admin', 'notifications-changed', { reason: 'item-screening', itemID: result.insertId });
-    realtime.emitToUser(userID, 'notifications-changed', { reason: 'item-posted', itemID: result.insertId });
-
-    res.status(201).json({
-      message: "Item posted successfully.",
-      itemID: result.insertId, reportCode: reportCode(savedReport)
-    });
+    return res.status(201).json(successResponse);
 
   } catch (err) {
     if(reportConnection){await reportConnection.rollback();reportConnection.release();}
+    if (itemSaved) {
+      console.error('POST ITEM POST-COMMIT ERROR:', err);
+      return res.status(201).json(successResponse);
+    }
     if (uploadedPhoto && !itemSaved) await media.destroy(uploadedPhoto).catch(() => console.warn("Could not remove unused item upload"));
-    console.error("POST ITEM ERROR:");
+    console.error("POST ITEM ERROR:", err);
     res.status(err.status || 500).json({
       error: err.status ? err.message : "Failed to post item.",
       code: err.code || null
@@ -1075,12 +1087,14 @@ app.get('/api/items/browse', async (req, res) => {
   try {
     const [items] = await db.execute(`SELECT i.itemID, i.title, i.description, i.itemType,
       i.categoryID, i.locationID, i.locationDetail, i.itemPhotoData, sl.storageName AS locationName,
-      i.dateOccured, i.createdAt, i.editedAt, i.itemStatus, c.categoryName, sl.photoData AS locationPhoto
+      i.dateOccured, i.createdAt, i.editedAt, i.itemStatus, c.categoryName, sl.photoData AS locationPhoto,
+      u.userName AS reporterName, u.role AS reporterRole
       FROM ITEMS i LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
+      LEFT JOIN USERS u ON i.userID = u.userID
       WHERE i.itemStatus IN ('approved','pending') AND i.resolvedAt IS NULL
       ORDER BY i.createdAt DESC, i.itemID DESC LIMIT ? OFFSET ?`, [limit, offset]);
-    res.json(items.map(item => ({ ...item, reportCode: reportCode(item), reporterName: 'ASA member' })));
+    res.json(items.map(item => ({ ...item, reportCode: reportCode(item) })));
   } catch { res.status(503).json({ error: 'Could not fetch items.' }); }
 });
 
@@ -1092,10 +1106,11 @@ app.get('/api/items/archive', authenticateToken, async (req, res) => {
         i.categoryID, i.locationID, i.locationDetail, i.itemPhotoData,
         sl.storageName AS locationName, i.dateOccured, i.createdAt, i.editedAt,
         i.itemStatus, i.resolvedAt, c.categoryName, sl.photoData AS locationPhoto,
-        'ASA member' AS reporterName, NULL AS reporterRole
+        u.userName AS reporterName, u.role AS reporterRole
       FROM ITEMS i
       LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
+      LEFT JOIN USERS u ON i.userID = u.userID
       WHERE (i.resolvedAt IS NOT NULL OR i.itemStatus = 'resolved') AND i.itemStatus IN ('approved','pending','claimed','resolved')
       ORDER BY i.resolvedAt DESC, i.createdAt DESC
     `);
@@ -1785,12 +1800,14 @@ app.get('/api/items/details/:id', async (req, res) => {
   try {
     const [rows] = await db.execute(`SELECT i.itemID, i.title, i.description, i.itemType,
       i.categoryID, i.locationID, i.locationDetail, i.itemPhotoData, i.dateOccured, i.createdAt,
-      i.editedAt, i.itemStatus, c.categoryName, sl.storageName AS locationName, sl.photoData AS locationPhoto
+      i.editedAt, i.itemStatus, c.categoryName, sl.storageName AS locationName, sl.photoData AS locationPhoto,
+      u.userName AS reporterName, u.role AS reporterRole
       FROM ITEMS i LEFT JOIN CATEGORIES c ON i.categoryID = c.categoryID
       LEFT JOIN STORAGE_LOCATIONS sl ON i.locationID = sl.locationID
+      LEFT JOIN USERS u ON i.userID = u.userID
       WHERE i.itemID = ? AND i.itemStatus IN ('approved','pending') AND i.resolvedAt IS NULL`, [req.params.id]);
     if (!rows.length) return res.status(404).json({ error: 'Item not found.' });
-    res.json({ ...rows[0], reportCode: reportCode(rows[0]), reporterName: 'ASA member' });
+    res.json({ ...rows[0], reportCode: reportCode(rows[0]) });
   } catch { res.status(503).json({ error: 'Could not fetch item.' }); }
 });
 
@@ -2051,7 +2068,7 @@ async function startServer() {
       console.log(`Server running on port ${PORT}`);
     });
   } catch (err) {
-    console.error('Server startup failed:');
+    console.error('Server startup failed:', err);
     process.exit(1);
   }
 }

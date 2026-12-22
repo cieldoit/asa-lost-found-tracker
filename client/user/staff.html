@@ -343,19 +343,7 @@
         <textarea class="form-textarea" id="foundDesc" placeholder="Be descriptive but don't give away secret identifying marks (let the owner prove it)..."></textarea>
         <span class="field-error" id="foundDescErr" style="display:none">Please describe the item.</span>
       </div>
-      <div class="form-group">
-        <label class="form-label">
-          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="15" height="15"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="8.5" cy="8.5" r="1.5"/></svg>
-          Photo (Optional)
-        </label>
-        <div id="foundImgArea">
-          <div class="img-upload-area" onclick="document.getElementById('foundImgInput').click()">
-            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.5" width="36" height="36"><rect x="3" y="3" width="18" height="18" rx="2"/><path d="M3 9l4-4 4 4 4-4 4 4"/><path d="M3 15l4 4 4-4 4 4 4-4"/></svg>
-            <p><strong>Drop photo here</strong><br>or click to browse</p>
-            <input type="file" id="foundImgInput" accept="image/*" style="display:none" onchange="previewImage(this,'foundImgArea')">
-          </div>
-        </div>
-      </div>
+
       <button class="btn-submit" onclick="submitFoundItem()">
         Submit Report
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" width="16" height="16"><line x1="22" y1="2" x2="11" y2="13"/><polygon points="22 2 15 22 11 13 2 9 22 2"/></svg>
